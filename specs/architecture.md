@@ -21,7 +21,7 @@ Foundational, concrete structure and model decisions for `gws-axi`. These are fa
 ## Google API client layer (`src/google/`)
 
 - **`client.ts`** — per-service factory functions `calendarClient` / `gmailClient` / `docsClient` / `driveClient` / `slidesClient` / `sheetsClient` / `chatClient`, each `(email) => Promise<client>`, all built on `oauthClientForAccount(email)` which seeds a `google-auth-library` `OAuth2Client` with stored tokens (access + refresh + `expiry_date` + scope) for proactive/mid-request refresh. `peopleClient` is a factory of the same shape for the People API, which is not a service of its own — it backs the shared people resolver ([api/conventions.md § People](api/conventions.md#people)). Also exports `translateGoogleError`.
-- **`tokens.ts`** — token lifecycle. `getValidAccessToken(email)` refreshes before expiry with a 5-minute safety buffer. Reads OAuth client creds from `credentials.json`; throws `CREDENTIALS_MISSING` if absent. Tokens written `0600`.
+- **`tokens.ts`** — token lifecycle. `getValidAccessToken(email)` refreshes before expiry with a 5-minute safety buffer. Reads OAuth client creds from `credentials.json`; throws `CREDENTIALS_MISSING` if absent. Tokens written `0600`, atomically (see [Config layout](#config-layout-xdg)). A `tokens.json` that is absent throws `TOKENS_MISSING` ("No stored tokens"); one that exists but is empty or not valid JSON throws the same code with a message saying the stored sign-in is unreadable, and both suggest `auth login --account <email>`.
 - **`probe.ts`** — doctor's live per-service read probes via raw `fetch` + bearer token; classifies `ok | warn | fail`. Scope-presence checks (`hasScope`) key off the single representative scope per service.
 - **`account.ts`** — `resolveAccount` (account resolution + write-protection; single source of truth) and `accountHeaderFields`.
 
@@ -60,6 +60,9 @@ All state under `$XDG_CONFIG_HOME/gws-axi/` (default `~/.config/gws-axi/`):
 - `setup.html` — generated Console deep-link page (regenerated each `auth setup`; the only browser surface).
 - `accounts/<email>/{tokens.json,profile.json}` — per-account; `tokens.json` is `0600`.
 - `accounts/<email>/settings.json` and `accounts/<email>/people.json` — per-account **caches** of remote data (the Calendar `weekStart` preference; resolved people). Each is its own file, carries fetch timestamps, and expires. Neither lives inside `profile.json`, which sign-in rewrites wholesale from the ID token. A missing, corrupt, or expired cache is a cache miss, never an error.
+
+- **Every rewrite of a state file is atomic.** `tokens.json`, `profile.json`, `settings.json`, `people.json`, `setup.json`, `config.json`, `credentials.json` and `pending-auth.json` are written through `writeFileAtomic` (`src/util/atomic-write.ts`): a temporary file in the same directory, flushed with `fsync`, then renamed over the target (and the directory synced where the platform allows). The target is never truncated in place, so a full disk or a crash mid-write leaves the previous file intact rather than empty. Secret files (`tokens.json`, `credentials.json`, `pending-auth.json`, `people.json`) are created `0600` on every write; the others get the default mode less the umask. Two processes rewriting the same file each rename a complete file and the last one wins; there is no lock.
+- Not routed through it: `setup.html` (regenerated from state on every `auth setup`) and files a user asks for with `--out` / `--json-out` / `--csv-out` (outputs, not state).
 
 Reset = remove the config dir (or `auth reset`).
 

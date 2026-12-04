@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, readFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { credentialsPath, missingApis, type SetupState, type SetupStepKey } from "../config.js";
 import { markStepDone, updateStepMetadata } from "./state.js";
@@ -11,6 +11,7 @@ import {
   listProjects,
 } from "./gcloud.js";
 import { allApis } from "./scopes.js";
+import { writeFileAtomic } from "../util/atomic-write.js";
 
 export interface SetupFlags {
   projectId?: string;
@@ -349,7 +350,8 @@ export async function advanceCredentialsSaved(flags: SetupFlags): Promise<StepOu
 
   const destPath = credentialsPath();
   mkdirSync(dirname(destPath), { recursive: true });
-  copyFileSync(flags.credentialsJson, destPath);
+  // Holds the client secret: owner-only, and never truncated in place.
+  writeFileAtomic(destPath, readFileSync(flags.credentialsJson), { mode: 0o600 });
 
   markStepDone(step, {
     path: destPath,

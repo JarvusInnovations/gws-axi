@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { settingsPathForAccount } from "../../config.js";
+import { writeFileAtomic } from "../../util/atomic-write.js";
 import { calendarClient } from "../../google/client.js";
 
 /**
@@ -74,7 +75,7 @@ function writeCache(account: string, day: number): void {
       }
     }
     const next = { ...existing, week_start: day, fetched: new Date().toISOString() };
-    writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`);
+    writeFileAtomic(path, `${JSON.stringify(next, null, 2)}\n`);
   } catch {
     // A cache we can't persist just means we refetch next time.
   }

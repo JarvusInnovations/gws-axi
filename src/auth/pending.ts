@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { configDir } from "../config.js";
+import { writeFileAtomic } from "../util/atomic-write.js";
 
 export interface PendingAuth {
   version: 1;
@@ -32,7 +33,7 @@ export function readPendingAuth(): PendingAuth | null {
 export function writePendingAuth(pending: PendingAuth): void {
   const path = pendingAuthPath();
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(pending, null, 2)}\n`, { mode: 0o600 });
+  writeFileAtomic(path, `${JSON.stringify(pending, null, 2)}\n`, { mode: 0o600 });
 }
 
 export function clearPendingAuth(): void {

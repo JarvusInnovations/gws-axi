@@ -1,15 +1,8 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  writeFileSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { allApis } from "./auth/scopes.js";
+import { writeFileAtomic } from "./util/atomic-write.js";
 
 export const SETUP_VERSION = 1;
 export const CONFIG_VERSION = 1;
@@ -160,7 +153,7 @@ export function writeSetupState(state: SetupState): void {
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true });
   }
-  writeFileSync(setupStatePath(), `${JSON.stringify(state, null, 2)}\n`);
+  writeFileAtomic(setupStatePath(), `${JSON.stringify(state, null, 2)}\n`);
 }
 
 /**
@@ -243,7 +236,7 @@ export function writeUserConfig(cfg: UserConfig): void {
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true });
   }
-  writeFileSync(userConfigPath(), `${JSON.stringify(cfg, null, 2)}\n`);
+  writeFileAtomic(userConfigPath(), `${JSON.stringify(cfg, null, 2)}\n`);
 }
 
 // Accounts ─────────────────────────────────────────────────────────
