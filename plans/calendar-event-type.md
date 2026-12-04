@@ -1,8 +1,9 @@
 ---
-status: in-progress
+status: done
 depends: []
 specs:
   - specs/commands/calendar-event-type.md
+pr: 150
 ---
 
 # Plan: Calendar event types
