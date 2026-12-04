@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { AxiError } from "axi-sdk-js";
 import { credentialsPath, tokensPathForAccount } from "../config.js";
+import { writeFileAtomic } from "../util/atomic-write.js";
 
 export interface StoredTokens {
   client_id: string;
@@ -42,9 +43,30 @@ export function readTokens(email: string): StoredTokens | null {
 }
 
 function writeTokens(email: string, tokens: StoredTokens): void {
-  writeFileSync(tokensPathForAccount(email), `${JSON.stringify(tokens, null, 2)}\n`, {
+  writeFileAtomic(tokensPathForAccount(email), `${JSON.stringify(tokens, null, 2)}\n`, {
     mode: 0o600,
   });
+}
+
+/**
+ * Stored tokens for `email`, or the `TOKENS_MISSING` error. A tokens.json
+ * that exists but can't be parsed (empty after a failed write, or corrupt)
+ * keeps the same code but says so, since "No stored tokens" would contradict
+ * the account still being listed.
+ */
+export function requireTokens(email: string): StoredTokens {
+  const tokens = readTokens(email);
+  if (tokens) return tokens;
+  if (existsSync(tokensPathForAccount(email))) {
+    throw new AxiError(
+      `Stored tokens for ${email} are unreadable (tokens.json is empty or not valid JSON) — sign in again to replace them`,
+      "TOKENS_MISSING",
+      [`Run \`gws-axi auth login --account ${email}\` to re-authenticate`],
+    );
+  }
+  throw new AxiError(`No stored tokens for ${email}`, "TOKENS_MISSING", [
+    `Run \`gws-axi auth login --account ${email}\` to authenticate`,
+  ]);
 }
 
 function readCredentials(): InstalledCreds {
@@ -74,12 +96,7 @@ function isExpired(tokens: StoredTokens): boolean {
  * existing refresh_token since Google doesn't rotate it on every refresh).
  */
 export async function refreshAccessToken(email: string): Promise<StoredTokens> {
-  const tokens = readTokens(email);
-  if (!tokens) {
-    throw new AxiError(`No stored tokens for ${email}`, "TOKENS_MISSING", [
-      `Run \`gws-axi auth login --account ${email}\` to authenticate`,
-    ]);
-  }
+  const tokens = requireTokens(email);
   if (!tokens.refresh_token) {
     throw new AxiError(
       `No refresh token for ${email} — access token cannot be renewed`,
@@ -137,12 +154,7 @@ export async function refreshAccessToken(email: string): Promise<StoredTokens> {
  * AxiError if the account isn't authenticated or refresh fails.
  */
 export async function getValidAccessToken(email: string): Promise<StoredTokens> {
-  const tokens = readTokens(email);
-  if (!tokens) {
-    throw new AxiError(`No stored tokens for ${email}`, "TOKENS_MISSING", [
-      `Run \`gws-axi auth login --account ${email}\` to authenticate`,
-    ]);
-  }
+  const tokens = requireTokens(email);
   if (!isExpired(tokens)) return tokens;
   return refreshAccessToken(email);
 }
