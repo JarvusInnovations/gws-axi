@@ -48,7 +48,13 @@ describe("calendar events --fields eventType", () => {
       "events[6]{id,summary,start,end,my_response,attachments,status,eventType}:",
     );
     expect(events).toMatchObject([
-      { id: "leave", status: "ok", eventType: "outOfOffice", start: "2026-04-20", end: "2026-04-21" },
+      {
+        id: "leave",
+        status: "ok",
+        eventType: "outOfOffice",
+        start: "2026-04-20",
+        end: "2026-04-21",
+      },
       { id: "regular", status: "ok", eventType: "default" },
       { id: "focus", status: "tentative", eventType: "focusTime" },
       { id: "new", status: "ok", eventType: "futureType" },
