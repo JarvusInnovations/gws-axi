@@ -51,6 +51,7 @@ examples:
   gws-axi calendar events --from 2026-04-20T00:00 --to 2026-04-21T00:00
   gws-axi calendar events --calendar team@jarv.us --limit 50
   gws-axi calendar events --query standup
+  gws-axi calendar events --fields status,attendees,location
   gws-axi calendar events --fields status,eventType
   gws-axi calendar events --fields join_url,conference
 time formats / ranges:
