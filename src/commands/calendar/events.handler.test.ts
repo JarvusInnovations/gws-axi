@@ -68,6 +68,17 @@ describe("calendar events --fields eventType", () => {
     expect(output).toContain("events[6]{id,summary,start,end,my_response,attachments}:");
   });
 
+  it("sends the same events.list request with and without eventType", async () => {
+    await calendarEventsCommand(account, windowArgs);
+    await calendarEventsCommand(account, [...windowArgs, "--fields", "eventType"]);
+
+    expect(list).toHaveBeenCalledTimes(2);
+    const [withoutType, withType] = list.mock.calls.map(([params]) => params);
+    expect(withoutType).toMatchObject({ calendarId: "primary", singleEvents: true });
+    expect(withType).toEqual(withoutType);
+    expect(withType).not.toHaveProperty("eventTypes");
+  });
+
   it("rejects a misspelled field before listing events", async () => {
     await expect(
       calendarEventsCommand(account, ["--fields", "status,eventtype"]),
