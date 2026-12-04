@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { AddressInfo } from "node:net";
 import { dirname } from "node:path";
@@ -18,6 +18,7 @@ import { markStepDone } from "./state.js";
 import { predictUnverifiedAppWarning } from "./health.js";
 import { allScopes } from "./scopes.js";
 import { editDistance } from "../util/typo.js";
+import { writeFileAtomic } from "../util/atomic-write.js";
 import {
   clearPendingAuth,
   isPendingAuthExpired,
@@ -110,8 +111,8 @@ function writeAccountFiles(email: string, tokens: StoredTokens, profile: StoredP
   const tokensP = tokensPathForAccount(email);
   const profileP = profilePathForAccount(email);
   mkdirSync(dirname(tokensP), { recursive: true });
-  writeFileSync(tokensP, `${JSON.stringify(tokens, null, 2)}\n`, { mode: 0o600 });
-  writeFileSync(profileP, `${JSON.stringify(profile, null, 2)}\n`);
+  writeFileAtomic(tokensP, `${JSON.stringify(tokens, null, 2)}\n`, { mode: 0o600 });
+  writeFileAtomic(profileP, `${JSON.stringify(profile, null, 2)}\n`);
 }
 
 function buildAuthUrl(params: {

@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { AxiError } from "axi-sdk-js";
 import { peoplePathForAccount, profilePathForAccount } from "../config.js";
 import { peopleClient, withRateLimitRetry } from "./client.js";
 import { readTokens } from "./tokens.js";
+import { writeFileAtomic } from "../util/atomic-write.js";
 
 /**
  * The shared people resolver: turns the ids some APIs return in place of a
@@ -144,7 +145,7 @@ export function writePeopleCache(account: string, people: Person[], now: Date = 
       existing[person.id] = { name: person.name, email: person.email, fetched };
     }
     // Names and addresses of other people: same permissions as the tokens.
-    writeFileSync(path, `${JSON.stringify(existing, null, 2)}\n`, { mode: 0o600 });
+    writeFileAtomic(path, `${JSON.stringify(existing, null, 2)}\n`, { mode: 0o600 });
   } catch {
     // A cache we can't persist just means we look up again next time.
   }

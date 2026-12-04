@@ -1,5 +1,5 @@
 import { checkFlags, type FlagSpec } from "../util/flags.js";
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { AxiError } from "axi-sdk-js";
@@ -51,6 +51,7 @@ import { allApis } from "../auth/scopes.js";
 import { readTokens } from "../google/tokens.js";
 import { getValidAccessToken } from "../google/tokens.js";
 import { findLikelyTypo } from "../util/typo.js";
+import { writeFileAtomic } from "../util/atomic-write.js";
 
 export const AUTH_HELP = `usage: gws-axi auth <subcommand> [flags]
 subcommands[9]:
@@ -464,12 +465,12 @@ async function runJoin(args: string[]): Promise<Record<string, unknown>> {
   const { client_id, project_id } = result.value;
 
   // Install the credentials in the config dir. Skip the copy when the source
-  // already IS the destination (teammate saved it there first) — copyFileSync
-  // onto itself would error.
+  // already IS the destination (teammate saved it there first). The file holds
+  // the client secret: owner-only, and never truncated in place.
   const destPath = credentialsPath();
   mkdirSync(dirname(destPath), { recursive: true });
   if (resolve(srcPath) !== resolve(destPath)) {
-    copyFileSync(srcPath, destPath);
+    writeFileAtomic(destPath, readFileSync(srcPath), { mode: 0o600 });
   }
 
   // Mark steps 1-6 satisfied-by-the-shared-client. `tokens_obtained` (step 7)
