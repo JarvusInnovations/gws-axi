@@ -1,11 +1,12 @@
 ---
-status: in-progress
+status: done
 depends: [gmail-draft-html-only, gmail-attach-and-delivery-fields]
 specs:
   - specs/commands/gmail-draft.md
   - specs/commands/gmail-drafts.md
   - specs/commands/gmail-read.md
 issues: [153]
+pr: 154
 ---
 
 # Plan: real reply drafts, revise-in-place, thread drafts listing
@@ -46,22 +47,22 @@ sending, `drafts delete`.
 
 ## Validation
 
-- [ ] Reply headers with and without `References`; `Re:` once; non-ASCII subject and names
+- [x] Reply headers with and without `References`; `Re:` once; non-ASCII subject and names
       encoded and folded.
-- [ ] Recipients: From, Reply-To, own-message, `--reply-all` minus self and aliases, overrides.
-- [ ] Quote: HTML, plain-only, HTML-only, nested quotes kept, a 100,000-character original
+- [x] Recipients: From, Reply-To, own-message, `--reply-all` minus self and aliases, overrides.
+- [x] Quote: HTML, plain-only, HTML-only, nested quotes kept, a 100,000-character original
       quoted to its end, `cid:` images → alt text, `--no-quote`.
-- [ ] A draft target refused naming the latest non-draft message; `--thread` replies to the
+- [x] A draft target refused naming the latest non-draft message; `--thread` replies to the
       latest non-draft message; a thread of drafts only refused.
-- [ ] `--replace`: reply re-quoted from `In-Reply-To`, legacy draft upgraded, standalone draft
+- [x] `--replace`: reply re-quoted from `In-Reply-To`, legacy draft upgraded, standalone draft
       replaced, unchanged content is a no-op, wrong id refused, message id of a draft
       recognized.
-- [ ] `--replace-existing`: one → replaced, none → created, several → refused with commands,
+- [x] `--replace-existing`: one → replaced, none → created, several → refused with commands,
       legacy → candidates.
-- [ ] `gmail drafts --thread`: rows, empty, hints.
-- [ ] Hints pinned by tests: created, replaced, several, refused target, truncated read,
+- [x] `gmail drafts --thread`: rows, empty, hints.
+- [x] Hints pinned by tests: created, replaced, several, refused target, truncated read,
       ACCOUNT_REQUIRED.
-- [ ] `bun run lint`, `format:check`, `typecheck`, `build`, `test` pass.
+- [x] `bun run lint`, `format:check`, `typecheck`, `build`, `test` pass (1339 tests, 58 new).
 - [ ] **Live**: a reply draft opens in Gmail's composer with the quote collapsed as for its own
       replies, and the sent message threads in another client.
 
@@ -70,3 +71,22 @@ sending, `drafts delete`.
 - How Gmail's composer shows and sends a quote we wrote (it normally builds its own). Not
   verifiable without a real mailbox.
 - `drafts.update` assigns a new message id — documented API behavior, not observed here.
+
+## Notes
+
+- Mid-flight the owner widened the scope: `--thread` became a real reply (breaking) instead of
+  a compatibility mode, and `--replace` / `--replace-existing` / `gmail drafts` joined the PR.
+- The issue's `> `-prefixed plain part was not built — the single `text/html` part stands
+  (spec § Replies). Gmail is expected to generate the plain alternative with its own quoting.
+- The Gmail attribution line has no comma after the date (`On Mon, Dec 7, 2026 at 3:04 PM
+  Alice <a@…> wrote:`), matching Gmail rather than the issue's paraphrase.
+- `ACCOUNT_REQUIRED` gained an optional `argv` so the gmail dispatcher prints the caller's
+  whole command; other services keep the shorter hint until they pass it.
+- `shellArg` moved to `src/util/shell.ts` (sheets re-exports it).
+
+## Follow-ups
+
+- The live criterion above: create a reply draft against a real mailbox, open it in the
+  composer, send it, and read the delivered message (quote rendering, Gmail's plain
+  alternative, threading in another client, the message id after `drafts.update`).
+- Pass `argv` to `resolveAccount` from the other service dispatchers.
