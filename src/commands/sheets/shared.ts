@@ -1,3 +1,4 @@
+import { shellArg } from "../../util/shell.js";
 import { AxiError } from "axi-sdk-js";
 import type { sheets_v4 } from "googleapis";
 import { translateGoogleError } from "../../google/client.js";
@@ -242,11 +243,7 @@ export function displayTitle(title: string): string {
     : `'${title.replace(/'/g, "''")}'`;
 }
 
-/** Quote one argument for a POSIX shell, only when it needs it. */
-export function shellArg(value: string): string {
-  if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(value)) return value;
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
+export { shellArg };
 
 /** `D2='=B2*C2'` — a `--cell` argument with its value always single-quoted. */
 export function cellArg(cell: string, value: string): string {
