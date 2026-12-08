@@ -57,6 +57,8 @@ notes:
   message per section as a markdown conversation, suitable for grep or
   further processing.
   Reading never marks a message as read — no mutation as a side effect.
+  To reply, use \`gws-axi gmail draft --reply-to <message-id>\`: it reads the
+  original whole and quotes it — never build a quote from this view.
 `;
 
 const SIZE_THRESHOLD = 30_000;
@@ -361,8 +363,11 @@ async function renderSingleMessage(
   const suggestions: string[] = [];
   if (truncated) {
     suggestions.push(
-      `Run \`gws-axi gmail read ${flags.id} --message-only --out <path>\` to save the complete body, or --full to expand inline`,
+      `Body truncated at ${SIZE_THRESHOLD.toLocaleString("en-US")} of ${row.body_total_chars.toLocaleString("en-US")} chars — run \`gws-axi gmail read ${flags.id} --message-only --full\` for all of it inline, or \`gws-axi gmail read ${flags.id} --message-only --out <path>\` to save it`,
     );
+  }
+  if (!(msg.labelIds ?? []).includes("DRAFT") && msg.id) {
+    suggestions.push(replyHint(msg.id, account, truncated));
   }
   if (row.attachments.length > 0) {
     suggestions.push(
@@ -374,6 +379,14 @@ async function renderSingleMessage(
   );
   blocks.push(renderHelp(suggestions));
   return joinBlocks(...blocks);
+}
+
+/**
+ * The reply hint: `gmail draft --reply-to` reads the original whole, so a
+ * quote is never built from this capped view (#153).
+ */
+export function replyHint(messageId: string, account: string, truncated: boolean): string {
+  return `Run \`gws-axi gmail draft --reply-to ${messageId} --body-file <path> --account ${account}\` to draft a reply${truncated ? " — it quotes the original whole; never build a quote from this truncated view" : ""}`;
 }
 
 function renderAsMarkdownConversation(thread: gmail_v1.Schema$Thread, rows: MessageRow[]): string {
@@ -722,9 +735,14 @@ export async function gmailReadCommand(account: string, args: string[]): Promise
   const suggestions: string[] = [];
   if (truncResult.truncated) {
     suggestions.push(
-      `Run \`gws-axi gmail read ${flags.id} --out <path>\` to save the complete thread as markdown, or --full to expand inline`,
+      `Thread truncated (${truncResult.shown_chars.toLocaleString("en-US")} of ${truncResult.total_chars.toLocaleString("en-US")} chars shown) — run \`gws-axi gmail read ${flags.id} --full\` for every message in full, or \`gws-axi gmail read ${flags.id} --out <path>\` to save the thread as markdown`,
     );
   }
+  const latest = [...messages]
+    .sort((a, b) => Number(a.internalDate ?? 0) - Number(b.internalDate ?? 0))
+    .reverse()
+    .find((m) => !(m.labelIds ?? []).includes("DRAFT"));
+  if (latest?.id) suggestions.push(replyHint(latest.id, account, truncResult.truncated));
   const totalAttachments = rows.reduce((a, r) => a + r.attachments.length, 0);
   const totalInline = rows.reduce((a, r) => a + r.inline_image_count, 0);
   if (totalAttachments > 0) {

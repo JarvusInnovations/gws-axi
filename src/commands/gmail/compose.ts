@@ -22,15 +22,32 @@
  * See specs/commands/gmail-draft.md ("Message structure", "Body rendering").
  */
 
+import addressparser from "addressparser";
 import { marked } from "marked";
+
+/** One mailbox: a display name (may be empty) and an address. */
+export interface Address {
+  name: string;
+  address: string;
+}
 
 export interface ComposeFields {
   /** Sender — the authenticated account's address. */
   from: string;
-  to: string[];
-  cc?: string[];
-  bcc?: string[];
+  /** Raw flag values (`a@x.com`, `"Doe, J" <j@x.com>`) or parsed mailboxes. */
+  to: Array<string | Address>;
+  cc?: Array<string | Address>;
+  bcc?: Array<string | Address>;
   subject: string;
+  /** A reply's `In-Reply-To`: the original's `Message-ID`, brackets included. */
+  inReplyTo?: string;
+  /** A reply's `References`: message ids, oldest first, brackets included. */
+  references?: string[];
+  /**
+   * HTML appended after the rendered body inside the same `<body>` — a reply's
+   * `gmail_quote` block. Still one `text/html` part (spec § Replies).
+   */
+  appendHtml?: string;
   /** Markdown source, rendered to the HTML body — unless `plain` is set. */
   body: string;
   /**
@@ -61,13 +78,16 @@ export function parseRecipients(value: string): string[] {
     .filter(Boolean);
 }
 
+const isAscii = (value: string): boolean =>
+  [...value].every((ch) => (ch.codePointAt(0) ?? 0) <= 0x7f);
+
 /**
  * RFC 2047 "encoded-word" wrap a header value when it carries non-ASCII.
  * Pure-ASCII values pass through untouched so common subjects stay readable
  * on the wire.
  */
 function encodeHeaderValue(value: string): string {
-  if ([...value].every((ch) => (ch.codePointAt(0) ?? 0) <= 0x7f)) return value;
+  if (isAscii(value)) return value;
   return `=?UTF-8?B?${Buffer.from(value, "utf8").toString("base64")}?=`;
 }
 
@@ -81,11 +101,15 @@ function encodeHeaderValue(value: string): string {
  * DRAFT_HELP tells callers not to hard-wrap.
  */
 export function renderMarkdown(body: string): string {
-  const fragment = marked.parse(body, { gfm: true, breaks: true, async: false });
-  return `<html><body>${fragment}</body></html>`;
+  return `<html><body>${renderMarkdownFragment(body)}</body></html>`;
 }
 
-function escapeHtml(text: string): string {
+/** The markdown body as an HTML fragment, without the document wrapper. */
+export function renderMarkdownFragment(body: string): string {
+  return marked.parse(body, { gfm: true, breaks: true, async: false });
+}
+
+export function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
@@ -97,7 +121,7 @@ function escapeHtml(text: string): string {
  * what Gmail itself does when it converts plain text to HTML, so it is known to
  * survive the composer.
  */
-function preserveSpacing(line: string): string {
+export function preserveSpacing(line: string): string {
   return line
     .replace(/\t/g, "    ")
     .replace(/^ +/, (run) => "&nbsp;".repeat(run.length))
@@ -111,6 +135,11 @@ function preserveSpacing(line: string): string {
  * `--plain` changes how the body is interpreted, not how it is laid out.
  */
 export function renderPlainText(body: string): string {
+  return `<html><body>${renderPlainFragment(body)}</body></html>`;
+}
+
+/** The literal-text body as an HTML fragment, without the document wrapper. */
+export function renderPlainFragment(body: string): string {
   const blocks = body
     .replace(/\r\n/g, "\n")
     .split(/\n{2,}/)
@@ -119,7 +148,84 @@ export function renderPlainText(body: string): string {
       const lines = escapeHtml(block).split("\n").map(preserveSpacing);
       return `<p>${lines.join("<br>")}</p>`;
     });
-  return `<html><body>${blocks.join("\n")}</body></html>`;
+  return blocks.join("\n");
+}
+
+/**
+ * RFC 2047 `B` encoded-words for a non-ASCII header value, each 64
+ * characters at most (RFC 2047's limit is 75) and split on character boundaries (never inside a UTF-8
+ * sequence), separated by a space so the header folds between them. The
+ * space between adjacent encoded-words is dropped on decoding (RFC 2047 § 6.2).
+ */
+export function encodeWords(value: string): string {
+  if (isAscii(value)) return value;
+  const words: string[] = [];
+  let chunk = "";
+  for (const ch of value) {
+    // 39 bytes → 52 base64 characters + the 12 of `=?UTF-8?B?…?=` = 64, so
+    // even the first word fits a line after `Subject: `.
+    if (Buffer.byteLength(chunk + ch, "utf8") > 39) {
+      words.push(chunk);
+      chunk = "";
+    }
+    chunk += ch;
+  }
+  if (chunk) words.push(chunk);
+  return words.map((w) => `=?UTF-8?B?${Buffer.from(w, "utf8").toString("base64")}?=`).join(" ");
+}
+
+/** Split an address flag into mailboxes, keeping a comma inside a quoted name. */
+export function parseAddressList(value: string): Address[] {
+  const out: Address[] = [];
+  const walk = (list: addressparser.EmailAddress[]) => {
+    for (const a of list) {
+      if (a.group) walk(a.group);
+      else if (a.address || a.name) out.push({ name: a.name ?? "", address: a.address ?? "" });
+    }
+  };
+  walk(addressparser(value));
+  return out;
+}
+
+/**
+ * One mailbox for a header: a bare address, a plain or quoted ASCII name, or
+ * encoded-words for a non-ASCII name (an encoded-word may not sit in quotes).
+ */
+export function formatAddress(a: Address): string {
+  const name = a.name.trim();
+  if (!name || name === a.address) return a.address;
+  if (!isAscii(name)) return `${encodeWords(name)} <${a.address}>`;
+  const phrase = /^[A-Za-z0-9!#$%&'*+\-/=?^_`{|}~ ]+$/.test(name)
+    ? name
+    : `"${name.replace(/[\\"]/g, "\\$&")}"`;
+  return `${phrase} <${a.address}>`;
+}
+
+function formatAddresses(list: Array<string | Address>): string {
+  return list
+    .flatMap((entry) => (typeof entry === "string" ? parseAddressList(entry) : [entry]))
+    .map(formatAddress)
+    .join(", ");
+}
+
+/**
+ * `Name: value` folded per RFC 5322 § 2.2.3: lines kept to 78 characters by
+ * breaking at whitespace (CRLF + the space), where a token allows. A single
+ * token longer than the line is left whole — never split mid-token.
+ */
+export function foldHeader(name: string, value: string): string {
+  const tokens = value.split(" ");
+  const lines: string[] = [];
+  let line = `${name}:`;
+  for (const token of tokens) {
+    if (line.length + 1 + token.length > 78 && line.trim() !== `${name}:`) {
+      lines.push(line);
+      line = "";
+    }
+    line += ` ${token}`;
+  }
+  lines.push(line);
+  return lines.join("\r\n");
 }
 
 /** Base64 with CRLF line endings wrapped at 76 columns (RFC 2045). */
@@ -150,13 +256,16 @@ export function filenameParams(name: string): string {
  * exactly one text part to adopt (specs/commands/gmail-draft.md § Attachments).
  */
 export function buildMessage(fields: ComposeFields, boundary?: string): string {
-  const headers: string[] = [`From: ${fields.from}`, `To: ${fields.to.join(", ")}`];
-  if (fields.cc?.length) headers.push(`Cc: ${fields.cc.join(", ")}`);
-  if (fields.bcc?.length) headers.push(`Bcc: ${fields.bcc.join(", ")}`);
-  headers.push(`Subject: ${encodeHeaderValue(fields.subject)}`);
+  const headers: string[] = [`From: ${fields.from}`, foldHeader("To", formatAddresses(fields.to))];
+  if (fields.cc?.length) headers.push(foldHeader("Cc", formatAddresses(fields.cc)));
+  if (fields.bcc?.length) headers.push(foldHeader("Bcc", formatAddresses(fields.bcc)));
+  headers.push(foldHeader("Subject", encodeWords(fields.subject)));
+  if (fields.inReplyTo) headers.push(foldHeader("In-Reply-To", fields.inReplyTo));
+  if (fields.references?.length)
+    headers.push(foldHeader("References", fields.references.join(" ")));
   headers.push("MIME-Version: 1.0");
 
-  const html = fields.plain ? renderPlainText(fields.body) : renderMarkdown(fields.body);
+  const html = renderHtmlBody(fields);
   const htmlHeaders = [
     'Content-Type: text/html; charset="UTF-8"',
     "Content-Transfer-Encoding: base64",
@@ -179,6 +288,16 @@ export function buildMessage(fields: ComposeFields, boundary?: string): string {
   }
   const body = parts.map((p) => `--${b}\r\n${p}`).join("\r\n") + `\r\n--${b}--`;
   return `${headers.join("\r\n")}\r\n\r\n${body}`;
+}
+
+/** The complete `text/html` document the draft carries: body, then any appended quote. */
+export function renderHtmlBody(
+  fields: Pick<ComposeFields, "body" | "plain" | "appendHtml">,
+): string {
+  const fragment = fields.plain
+    ? renderPlainFragment(fields.body)
+    : renderMarkdownFragment(fields.body);
+  return `<html><body>${fragment}${fields.appendHtml ?? ""}</body></html>`;
 }
 
 /** The message base64url-encoded, for a `raw` field. */
