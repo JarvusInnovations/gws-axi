@@ -3,7 +3,8 @@ import { AxiError } from "axi-sdk-js";
 import { resolveAccount, withAccountSource } from "../google/account.js";
 import { gmailBatchModifyCommand, BATCH_MODIFY_HELP } from "./gmail/batch-modify.js";
 import { gmailDownloadCommand, DOWNLOAD_HELP } from "./gmail/download.js";
-import { gmailDraftCommand, DRAFT_HELP, SEND_HELP } from "./gmail/draft.js";
+import { gmailDraftCommand, DRAFT_FLAGS, DRAFT_HELP, SEND_HELP } from "./gmail/draft.js";
+import { gmailDraftsCommand, DRAFTS_FLAGS, DRAFTS_HELP } from "./gmail/drafts.js";
 import {
   gmailFilterCreateCommand,
   gmailFilterDeleteCommand,
@@ -64,6 +65,13 @@ export const SUBCOMMANDS: GmailSubcommand[] = [
     handler: gmailDownloadCommand,
   },
   {
+    name: "drafts",
+    mutation: false,
+    flags: DRAFTS_FLAGS,
+    help: DRAFTS_HELP,
+    handler: gmailDraftsCommand,
+  },
+  {
     name: "filter-list",
     mutation: false,
     flags: { value: [], boolean: [] },
@@ -76,19 +84,7 @@ export const SUBCOMMANDS: GmailSubcommand[] = [
   {
     name: "draft",
     mutation: true,
-    flags: {
-      value: [
-        "--to",
-        "--cc",
-        "--bcc",
-        "--subject",
-        "--body",
-        "--body-file",
-        "--thread",
-        "--attach",
-      ],
-      boolean: ["--plain"],
-    },
+    flags: DRAFT_FLAGS,
     help: DRAFT_HELP,
     handler: gmailDraftCommand,
   },
@@ -200,13 +196,18 @@ subcommand help:
   gws-axi gmail labels --help        for label types + counts
   gws-axi gmail modify --help        for archive/read/star/label triage recipes
   gws-axi gmail batch-modify --help  for query-driven bulk label changes
-  gws-axi gmail draft --help         for composing reviewable drafts
+  gws-axi gmail draft --help         for composing reviewable drafts and real replies
+  gws-axi gmail drafts --help        for the unsent drafts on a thread
   gws-axi gmail filter-create --help for server-side auto-sort rules
 examples:
   gws-axi gmail search --query "from:boss@company.com is:unread"
   gws-axi gmail modify 1a2b3c4d --remove-label INBOX        # archive
   gws-axi gmail batch-modify --query "from:news@x.com" --remove-label INBOX
-  gws-axi gmail draft --to alice@x.com --subject "Re: budget" --body "Approved."
+  gws-axi gmail draft --to alice@example.com --subject "Budget" --body "Approved."
+  gws-axi gmail draft --reply-to <message-id> --body-file ./reply.md     # a real reply, quoted
+  gws-axi gmail draft --thread <thread-id> --body "Thanks!"              # reply to the latest message
+  gws-axi gmail draft --replace <draft-id> --body-file ./reply-v2.md     # revise a draft in place
+  gws-axi gmail drafts --thread <thread-id>                              # drafts already on a thread
   gws-axi gmail label-create --name Receipts
 `;
 
@@ -248,6 +249,7 @@ export async function gmailCommand(args: string[]): Promise<string> {
   const resolution = resolveAccount(accountFlag, {
     mutation: def.mutation,
     commandName: `gmail ${sub}`,
+    argv: remaining,
   });
 
   if (!def.handler) {

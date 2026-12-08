@@ -75,7 +75,7 @@ export function parseMessage(msg: gmail_v1.Schema$Message): ParsedMessage {
   return { headers, body, attachments, inline_image_count: stats.inline_image_count };
 }
 
-function partHeader(part: gmail_v1.Schema$MessagePart, name: string): string | undefined {
+export function partHeader(part: gmail_v1.Schema$MessagePart, name: string): string | undefined {
   const lower = name.toLowerCase();
   for (const h of part.headers ?? []) {
     if (h.name?.toLowerCase() === lower) return h.value ?? undefined;
@@ -152,7 +152,7 @@ function decodeBase64Url(data: string, charset: BufferEncoding): string {
 // hex, ucs-2 — so we can handle the mainstream mail charsets natively.
 // Windows-1252 and other legacy encodings would need iconv-lite; we fall
 // back to utf-8 for those and note it's a lossy best-effort.
-function parseCharset(contentType: string | undefined): BufferEncoding {
+export function parseCharset(contentType: string | undefined): BufferEncoding {
   if (!contentType) return "utf8";
   const match = /charset\s*=\s*"?([^";\s]+)/i.exec(contentType);
   if (!match) return "utf8";
