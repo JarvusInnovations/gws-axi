@@ -34,7 +34,7 @@ export interface Address {
 export interface ComposeFields {
   /** Sender — the authenticated account's address. */
   from: string;
-  /** Raw flag values (`a@x.com`, `"Doe, J" <j@x.com>`) or parsed mailboxes. */
+  /** Raw flag values (`a@example.com`, `"Doe, J" <j@example.com>`) or parsed mailboxes. */
   to: Array<string | Address>;
   cc?: Array<string | Address>;
   bcc?: Array<string | Address>;
