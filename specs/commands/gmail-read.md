@@ -38,6 +38,17 @@ Reads a Gmail thread (or single message) and renders it for agent consumption. T
   - the normal parsed body under a `body{from,to,cc,date,subject,body_source,body,attachments}` block (keyed `body:` to avoid colliding with the `message{}` header above), so the agent gets both the provenance headers and the readable body in one call ([feedback: complete-context defaults]).
 - **`--raw`**: emit the `account:` header, a `message{id,thread_id,internal_date,bytes}` header, then the decoded RFC 2822 source under a single `raw:` text field. No body parsing, no truncation by the size threshold (the point is fidelity); `--out` may be combined with `--raw` to write the source to a file instead of inline.
 
+### help[] suggestions
+
+- **Truncated** (thread or `--message-only` past the threshold): the body carries
+  `body_truncated: true` and `body_total_chars`, the thread `thread_truncated: true`, and the
+  first hint gives the exact commands for the full text — `gws-axi gmail read <id> --full`
+  inline, or `--out <path>` to a file.
+- **A reply hint** on the thread view and `--message-only` (when the message is not a draft):
+  ``Run `gws-axi gmail draft --reply-to <latest non-draft message id> --body-file <path> --account <a>` to draft a reply``.
+  When the view was truncated the hint adds that `draft` reads the original whole: a quote
+  must never be built from this capped view (#153).
+
 ## Actions
 
 Read-only. Honors [principles.md#read-only-stays-read-only](../principles.md#read-only-stays-read-only) — no label or state mutation as a side effect (does not mark read).
