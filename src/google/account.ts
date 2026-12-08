@@ -1,4 +1,5 @@
 import { AxiError } from "axi-sdk-js";
+import { shellArg } from "../util/shell.js";
 import {
   getAccountLock,
   getDefaultAccount,
@@ -10,6 +11,11 @@ import {
 export interface ResolveAccountOptions {
   mutation: boolean;
   commandName: string;
+  /**
+   * The command's own arguments (without `--account`), when the caller has
+   * them — so ACCOUNT_REQUIRED can print the whole command, ready to re-run.
+   */
+  argv?: string[];
 }
 
 /**
@@ -111,9 +117,11 @@ export function resolveAccount(
       `\`${options.commandName}\` mutates state; --account is required when multiple accounts are authenticated`,
       "ACCOUNT_REQUIRED",
       [
-        `Authenticated accounts: ${accounts.join(", ")}`,
+        options.argv
+          ? `Run \`gws-axi ${options.commandName}${options.argv.map((a) => ` ${a.startsWith("--") ? a : shellArg(a)}`).join("")} --account ${defaultAccount ?? accounts[0]}\` to act as ${defaultAccount ? "the default account" : accounts[0]}`
+          : `Run with --account ${defaultAccount ?? accounts[0]} to use ${defaultAccount ? "the default" : "an account"}`,
+        `Authenticated accounts: ${accounts.join(", ")} — run \`gws-axi auth accounts\` to list them`,
         `Default account: ${defaultAccount ?? "(none set)"}`,
-        `Run with --account ${defaultAccount ?? accounts[0]} to use ${defaultAccount ? "the default" : "an account"}`,
         "Multi-account write protection prevents silent wrong-account mutations",
         "Or pin this environment to one account: `export GWS_AXI_ACCOUNT=<email>`",
       ],

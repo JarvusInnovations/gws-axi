@@ -310,9 +310,13 @@ gws-axi gmail batch-modify --query "from:news@x.com" --remove-label INBOX
 gws-axi gmail batch-modify --query "is:unread older_than:30d" --remove-label UNREAD
 
 # Drafts (composed for you; you send from Gmail):
-gws-axi gmail draft --to alice@x.com --subject "Re: budget" --body "Approved."
-gws-axi gmail draft --to rfp@agency.gov --subject "RFI response" --body-file ./cover.md --attach ./response.docx   # with attachments (25 MB total)
-gws-axi gmail draft --to a@x.com,b@x.com --subject Hi --body-file ./note.txt --thread <id> --plain
+gws-axi gmail draft --to alice@example.com --subject "Budget" --body "Approved."
+gws-axi gmail draft --to rfp@example.com --subject "RFI response" --body-file ./cover.md --attach ./response.docx   # with attachments (25 MB total)
+gws-axi gmail draft --reply-to <message-id> --body-file ./reply.md      # a real reply: headers, Re:, quoted original
+gws-axi gmail draft --thread <thread-id> --body "Thanks!" --reply-all   # reply to the thread's latest message
+gws-axi gmail draft --replace <draft-id> --body-file ./reply-v2.md      # revise a draft in place
+gws-axi gmail draft --reply-to <message-id> --replace-existing --body-file ./reply.md   # revise "my reply to that"
+gws-axi gmail drafts --thread <thread-id>                               # unsent drafts on a thread
 
 # Label management:
 gws-axi gmail label-create --name "Work/Clients"
@@ -325,7 +329,7 @@ gws-axi gmail filter-create --from news@x.com --remove-label INBOX --add-label N
 gws-axi gmail filter-delete <filter-id>
 ```
 
-Draft bodies are Markdown, sent as HTML; `--plain` sends the body as literal text with indentation kept. Each message in `gmail read` carries `sent` (local-offset time) beside the verbatim `Date` header. Bodies are decoded per declared `Content-Type` charset (UTF-8, latin-1, ascii, utf-16). HTML-only messages convert to markdown via turndown. Address headers parse with `addressparser` so display names with commas don't get split.
+Draft bodies are Markdown, sent as HTML; `--plain` sends the body as literal text with indentation kept. A reply (`--reply-to`, or `--thread` for the thread's latest message) carries `In-Reply-To`/`References`, defaults To and the `Re:` subject, and quotes the original — read whole from the API — the way Gmail does; `--no-quote` leaves the quote out. Since 2026-12 `--thread` always makes a real reply (it used to only file the draft on the thread). Each message in `gmail read` carries `sent` (local-offset time) beside the verbatim `Date` header. Bodies are decoded per declared `Content-Type` charset (UTF-8, latin-1, ascii, utf-16). HTML-only messages convert to markdown via turndown. Address headers parse with `addressparser` so display names with commas don't get split.
 
 **On `send`:** gws-axi has no `send` command by design — an agent can triage, label, and draft replies, but a human reviews and sends from Gmail. This is a guardrail against *accidental* sends, not a hard security boundary (the OAuth token is send-capable; there is no Gmail scope that grants drafting + label edits while withholding send). `gws-axi gmail send` returns a `NOT_SUPPORTED` error pointing at `draft`. The one exception is `filter-create --forward`, which forwards matching mail automatically, but only to an address you have already verified in Gmail's forwarding settings.
 
