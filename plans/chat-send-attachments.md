@@ -1,8 +1,9 @@
 ---
-status: in-progress
+status: done
 depends: [chat-write, chat-download]
 specs:
   - specs/commands/chat-send.md
+pr: 156
 ---
 
 # Plan: Attach files to chat send
@@ -69,14 +70,17 @@ given.
 
 ## Validation
 
-- [ ] Tests, against a real `googleapis` Chat client with the HTTP layer stubbed: multipart body
+- [x] Tests, against a real `googleapis` Chat client with the HTTP layer stubbed: multipart body
       shape (JSON part with `filename`, file part with its type and bytes) and upload URL;
       several files in order on one create; text-less send; too-large file refused with no
       request made; a `--request-id` retry of an existing message makes no upload and no create;
       a missing scope refuses before any request.
-- [ ] `bun run lint`, `format:check`, `typecheck`, `build`, `test` all pass.
-- [ ] Live upload: **not run** (it would post to a real conversation). The PR states the command
-      a person should run once to try it.
+- [x] `bun run lint`, `format:check`, `typecheck`, `build`, `test` all pass.
+- [x] Live upload: **deliberately not run** (it would post to a real conversation). Recorded as
+      unverified in the spec's upstream table; the PR states the commands to try it once.
+- [x] Local refusals checked against the built binary with a real signed-in account and no
+      network call: `LOCAL_FILE_NOT_FOUND`, and `SCOPE_MISSING` for an account without
+      `chat.messages`.
 
 ## Risks
 
