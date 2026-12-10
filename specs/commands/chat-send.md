@@ -11,12 +11,15 @@ a relaxation — see [Why Chat sends when Gmail does not](#why-chat-sends-when-g
 
 ## Invocation
 
-`gws-axi chat send <space> (--text <string> | --body-file <path> | -) [--thread <id>] [--request-id <key>] [--account <email>]`
+`gws-axi chat send <space> (--text <string> | --body-file <path> | -) [--file <path> …] [--thread <id>] [--request-id <key>] [--account <email>]`
+`gws-axi chat send <space> --file <path> [--file <path> …] [--thread <id>] [--request-id <key>] [--account <email>]`
 
 - `<space>` or `--with <email>` — the destination, per
   [chat-read.md § Addressing a conversation](chat-read.md#addressing-a-conversation).
-- Exactly one body source: `--text`, `--body-file <path>`, or `-` (stdin). Zero or several is a
-  `VALIDATION_ERROR`.
+- At most one body source: `--text`, `--body-file <path>`, or `-` (stdin). Several is a
+  `VALIDATION_ERROR`. None is a `VALIDATION_ERROR` unless `--file` is given — see
+  [Attachments](#attachments).
+- `--file <path>` — attach a local file. Repeatable; the files are attached in the order given.
 - `--thread <id>` — reply inside an existing thread.
 - `--request-id <key>` — caller-chosen idempotency key (see [Retries](#retries)).
 - `--account <email>` — required when 2+ accounts are authenticated, unless `GWS_AXI_ACCOUNT`
@@ -38,6 +41,13 @@ a relaxation — see [Why Chat sends when Gmail does not](#why-chat-sends-when-g
 | Message size limit is 32,000 bytes | Documented. Enforced before the call, so not exercised against Chat |
 | A reply to a thread that does not exist fails | **Observed**: refused, and nothing was posted |
 | Thread replies via `messageReplyOption` are supported only in named spaces | Documented. `--thread` in a direct message was **not tested** — it would mean posting in a real conversation with someone |
+| Uploading an attachment (`media.upload`, `POST https://chat.googleapis.com/upload/v1/{parent=spaces/*}/attachments:upload`) works under **user** authentication only, with `chat.messages.create`, `chat.messages`, or `chat.import` | Documented ([media.upload](https://developers.google.com/workspace/chat/api/reference/rest/v1/media/upload), [scope table](https://developers.google.com/workspace/chat/authenticate-authorize)). gws-axi already requests `chat.messages`, so no new scope. **Not exercised live** |
+| An upload returns an `attachmentDataRef` that is placed, as `{attachmentDataRef}`, in the message's `attachment[]` list on `messages.create`; the list may hold several | Documented ([upload guide](https://developers.google.com/workspace/chat/upload-media-attachments)). No count limit is documented. **Not exercised live** |
+| Each attachment may be up to 200 MB | Documented ([media.upload](https://developers.google.com/workspace/chat/api/reference/rest/v1/media/upload)). Enforced before any call |
+| Some file types are refused by Chat | Documented ([blocked file types](https://support.google.com/chat/answer/7651457)), including compressed forms of them. Checked by extension before any call |
+| A message created under user auth may carry attachments and no text | **Unverified.** `Message.text` is optional, but the [create-messages guide](https://developers.google.com/workspace/chat/create-messages) says a user-auth message must include `text`. A refusal is a 4xx, so nothing is posted either way |
+| An uploaded attachment reads back through `messages.get`/`list` with `source: UPLOADED_CONTENT` and an `attachmentDataRef.resourceName` that `chat download` fetches | Documented ([Attachment](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.messages.attachments)); the read side is observed in [chat-download.md](chat-download.md) |
+| A Drive-file attachment (`driveDataRef`) can be created through the API | **Not documented**: `driveDataRef` is output only. Not offered — share a Drive link in the text instead |
 
 ## Body
 
@@ -68,6 +78,36 @@ a relaxation — see [Why Chat sends when Gmail does not](#why-chat-sends-when-g
   (`MESSAGE_TOO_LARGE`, stating the actual size).
 - There is no literal-text mode in this version: characters that are Markdown syntax are
   interpreted as Markdown. `--help` says so and names the characters.
+
+## Attachments
+
+- `--file <path>` attaches a local file and may be repeated. A message may then omit the body:
+  `--file` alone sends attachments with no text.
+- **Every file is checked before any network call**, and the first failure refuses the whole
+  send with nothing uploaded or posted:
+  - missing or unreadable → `LOCAL_FILE_NOT_FOUND`; a directory → `LOCAL_PATH_NOT_FILE`;
+  - empty (0 bytes) → `VALIDATION_ERROR`;
+  - over 200 MB → `ATTACHMENT_TOO_LARGE`, stating the file's size and pointing at
+    `drive upload` + a link in the text;
+  - a type Chat blocks, by extension, including inside a compression extension
+    (`tool.exe`, `tool.exe.gz`) → `BLOCKED_FILE_TYPE`.
+- The content type is detected from the extension (the table `drive upload` uses); unknown
+  extensions go as `application/octet-stream`.
+- The account's stored grant must include a scope that permits uploads (`chat.messages` or
+  `chat.messages.create`). If it doesn't, the send fails closed with `SCOPE_MISSING` and the exact
+  `gws-axi auth login --account <email> --no-wait` to re-consent — checked before any upload.
+- Each file is uploaded to the destination conversation (`media.upload`, multipart: a JSON part
+  `{filename}` and the file's bytes), and the returned references go on the one
+  `messages.create` call. **An upload is not a post**: an upload that fails leaves nothing in the
+  conversation, and the error says so. Uploaded attachments not followed by a message are never
+  shown to anyone.
+- **Retries:** with a caller's `--request-id`, the command first looks for that message and, if
+  it exists, returns it as `already_sent` **without uploading anything**. Otherwise the request
+  id rides on `messages.create` as for text, so a retry after an unconfirmed send cannot post
+  twice — at worst it uploads again, and the unused uploads are never shown.
+- There is no preview or dry-run, as for text: the command sends.
+- Drive files are not attached by reference — the API documents no way to create one. Upload
+  with `drive upload`, share it, and put the link in the text.
 
 ## Destination
 
@@ -115,6 +155,9 @@ action: sent
 space{id,type,name}: AAAAxyz,space,Transit Data
 message{id,thread,time,request_id}: Hk2…,t8Q…,2026-09-28T10:14:07-04:00,5f1c…
 text: "Feed is back up — see [the run](https://…)"
+attachments[2]{name,type,bytes}:
+  chart.png,image/png,48213
+  run.log,text/plain,9120
 note: Delivered. Members see this as sent by alice@example.com, with the Chat app's name shown beside it.
 help[2]:
   Run `gws-axi chat messages AAAAxyz --thread t8Q…` to read the thread
@@ -122,7 +165,13 @@ help[2]:
 ```
 
 `text` is the message **as Chat stored it**, read from the response rather than echoed from the
-input, so the caller sees what the markup became.
+input, so the caller sees what the markup became. A message with no text omits the line.
+
+`attachments[N]{name,type,bytes}` lists the attachments **as Chat stored them** (name and type
+from the response; `bytes` is the local file's size, which Chat does not return). It appears only
+when the message has attachments. If Chat stored fewer attachments than were uploaded, the
+response says so in `note` instead of reporting success for all of them. On `already_sent`,
+`bytes` is empty: the stored message is not the one the caller just tried to send.
 
 ## Errors
 
@@ -133,6 +182,11 @@ input, so the caller sees what the markup became.
 | `DM_NOT_FOUND` | `--with <email>` has no existing conversation | Statement that no gws-axi command starts one |
 | `THREAD_NOT_FOUND` | `--thread` does not exist | `chat messages <space>` |
 | `MESSAGE_TOO_LARGE` | Body exceeds 32,000 bytes | The actual size |
+| `LOCAL_FILE_NOT_FOUND`, `LOCAL_PATH_NOT_FILE` | A `--file` is missing or is a directory | The path; nothing was uploaded |
+| `ATTACHMENT_TOO_LARGE` | A `--file` is over 200 MB | The size, and `drive upload` + a link |
+| `BLOCKED_FILE_TYPE` | A `--file` has an extension Chat blocks | The extension and Google's list |
+| `SCOPE_MISSING` | The stored grant has no scope that permits uploads | `gws-axi auth login --account <email> --no-wait` |
+| `UPLOAD_FAILED` | An attachment upload was refused or got no answer | Nothing was posted; retry the same command |
 | `MENTION_NOT_MEMBER` | A mention names someone who isn't a member of the conversation | The addresses refused, and `chat members <space>` |
 | `SEND_UNCONFIRMED` | The send got no answer, or a server error — it may or may not have posted | The complete retry command, carrying the same request id |
 | `ACCOUNT_REQUIRED` | 2+ accounts and no explicit account | One runnable line per account |

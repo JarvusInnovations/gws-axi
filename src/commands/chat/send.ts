@@ -4,8 +4,14 @@ import { AxiError } from "axi-sdk-js";
 import type { chat_v1 } from "googleapis";
 import { isJoinedInstall, readSetupState } from "../../config.js";
 import { chatClient } from "../../google/client.js";
-import { joinBlocks, renderHelp, renderObject } from "../../output/index.js";
+import { field, joinBlocks, renderHelp, renderList, renderObject } from "../../output/index.js";
 import { resolveSpaceTarget, type SpaceTarget } from "./address.js";
+import {
+  checkAttachments,
+  checkUploadScope,
+  uploadAttachments,
+  type LocalAttachment,
+} from "./attachments.js";
 import { parseArgs } from "../../util/flags.js";
 import { IdentityLedger, type ChatUser } from "./identity.js";
 import { checkMentions, expandMentions } from "./mentions.js";
@@ -13,14 +19,18 @@ import { bareId, chatError, localTime, nameSpaces, resolveSpace } from "./shared
 import { mentionedUsers, renderMessageText } from "./text.js";
 
 export const SEND_HELP = `usage: gws-axi chat send <space> (--text <string> | --body-file <path> | -) [flags]
+       gws-axi chat send <space> --file <path> [--file <path> …] [--text <string>] [flags]
        gws-axi chat send --with <email> (--text <string> | --body-file <path> | -) [flags]
 args[2]:
   <space>              A conversation id (AAAA… or spaces/AAAA…) or a Chat URL.
                        ONE conversation — there is no way to send to several.
   -                    Read the message body from stdin
-flags[6]:
+flags[7]:
   --text <string>      The message body, inline
   --body-file <path>   Read the message body from a file
+  --file <path>        Attach a local file. Repeatable. Up to 200 MB each;
+                       Chat refuses some types (.exe, .js, …). With --file,
+                       the body is optional.
   --with <email>       Send to the 1:1 direct message with this person instead
                        of naming a conversation
   --thread <id>        Reply inside this thread. Fails if the thread doesn't
@@ -34,9 +44,12 @@ examples:
   gws-axi chat send AAAAxyz --text "Feed is back up — @bob@example.com can you confirm?" --account you@example.com
   gws-axi chat send AAAAxyz --thread t8Q… --body-file ./reply.md --account you@example.com
   echo "deploy finished" | gws-axi chat send AAAAxyz - --request-id deploy-4821 --account you@example.com
+  gws-axi chat send AAAAxyz --text "Today's chart" --file ./chart.png --request-id chart-1210 --account you@example.com
+  gws-axi chat send AAAAxyz --thread t8Q… --file ./before.png --file ./after.png --account you@example.com
 output:
   \`action\` (sent | already_sent), the \`space{id,type,name}\` it went to, a
-  \`message{id,thread,time,request_id}\` block, and \`text\` as Chat stored it.
+  \`message{id,thread,time,request_id}\` block, \`text\` as Chat stored it, and
+  \`attachments[N]{name,type,bytes}\` when files were attached.
 notes:
   THIS SENDS. The message is delivered the moment the command returns, and
   gws-axi cannot delete it. There is no draft step.
@@ -48,6 +61,9 @@ notes:
   conversation — otherwise nothing is sent (MENTION_NOT_MEMBER). A bare
   address, one in \`code\`, or \\@bob@example.com stays plain text.
   Re-running without --request-id sends the message AGAIN.
+  Files are checked (exist, not empty, size, type) before anything is
+  uploaded. A failed upload posts nothing. With --request-id, a retry of a
+  message that already exists uploads nothing.
   Members see the message as sent by the account, with the name of the Chat
   app configured on the Google Cloud project shown beside it.
   Sending needs that Chat app to be configured; reading does not.
@@ -55,7 +71,7 @@ notes:
 
 const COMMAND = "chat send";
 const USAGE =
-  "Usage: gws-axi chat send <space> (--text <string> | --body-file <path> | -) [--thread <id>]";
+  "Usage: gws-axi chat send <space> (--text <string> | --body-file <path> | - | --file <path>) [--file <path> …] [--thread <id>]";
 /** Chat's limit on a message, contents included. */
 export const MAX_BYTES = 32_000;
 const REQUEST_ID = /^[a-z0-9-]{1,56}$/;
@@ -67,7 +83,9 @@ export type BodySource =
 
 interface Flags {
   target: SpaceTarget;
-  body: BodySource;
+  /** Absent only when files are attached. */
+  body: BodySource | undefined;
+  files: string[];
   thread: string | undefined;
   requestId: string;
   /** True when the caller chose the request id, so a retry is plausible. */
@@ -77,7 +95,7 @@ interface Flags {
 export function parseSendFlags(args: string[], newId: () => string = randomUUID): Flags {
   const parsed = parseArgs(
     args,
-    { value: ["--text", "--body-file", "--with", "--thread", "--request-id"] },
+    { value: ["--text", "--body-file", "--with", "--thread", "--request-id", "--file"] },
     COMMAND,
   );
   const stdin = parsed.positionals.includes("-");
@@ -99,10 +117,11 @@ export function parseSendFlags(args: string[], newId: () => string = randomUUID)
     sources.push({ kind: "file", path: parsed.values["--body-file"] });
   }
   if (stdin) sources.push({ kind: "stdin" });
-  if (sources.length !== 1) {
+  const files = parsed.lists["--file"] ?? [];
+  if (sources.length > 1 || (sources.length === 0 && files.length === 0)) {
     throw new AxiError(
       sources.length === 0
-        ? "No message body: pass --text, --body-file, or - for stdin"
+        ? "No message body: pass --text, --body-file, or - for stdin (or attach a --file)"
         : "Pass exactly one of --text, --body-file, or - (stdin)",
       "VALIDATION_ERROR",
       [USAGE],
@@ -122,6 +141,7 @@ export function parseSendFlags(args: string[], newId: () => string = randomUUID)
       USAGE,
     ),
     body: sources[0],
+    files,
     thread: parsed.values["--thread"] ? bareId(parsed.values["--thread"]) : undefined,
     requestId: given ?? newId(),
     requestIdGiven: given !== undefined,
@@ -248,6 +268,22 @@ export function appNotConfigured(account: string): AxiError {
 
 type Message = chat_v1.Schema$Message;
 
+/**
+ * The attachments as Chat stored them. `bytes` comes from the local file —
+ * Chat doesn't return a size — so it is filled only for a message this call
+ * just created from those files.
+ */
+export function attachmentSummary(
+  message: Message,
+  local: LocalAttachment[] | undefined,
+): Array<{ name: string; type: string; bytes: number | string }> {
+  return (message.attachment ?? []).map((a, i) => ({
+    name: a.contentName ?? local?.[i]?.name ?? "",
+    type: a.contentType ?? local?.[i]?.type ?? "",
+    bytes: local?.[i]?.bytes ?? "",
+  }));
+}
+
 async function renderSent(
   account: string,
   api: chat_v1.Chat,
@@ -255,6 +291,7 @@ async function renderSent(
   message: Message,
   flags: Flags,
   action: "sent" | "already_sent",
+  uploaded: LocalAttachment[] = [],
 ): Promise<string> {
   const { named } = await nameSpaces(api, account, [space]);
   const header = named[0];
@@ -263,10 +300,14 @@ async function renderSent(
   const stored = renderMessageText(message, (user: ChatUser) => ledger.label(user));
   const thread = bareId(message.thread?.name);
 
-  const notes =
+  const storedAttachments = attachmentSummary(message, action === "sent" ? uploaded : undefined);
+  let notes =
     action === "sent"
       ? `Delivered. Members see this as sent by ${account}, with the project's Chat app name shown beside it.`
       : `Nothing was posted: a message with request id ${flags.requestId} already exists in this conversation, and is shown above.`;
+  if (action === "sent" && storedAttachments.length < uploaded.length) {
+    notes += ` Chat stored ${storedAttachments.length} of the ${uploaded.length} attached files — check the message before resending.`;
+  }
 
   const help = [
     `Run \`gws-axi chat messages ${header.id} --thread ${thread}\` to read the thread`,
@@ -287,7 +328,10 @@ async function renderSent(
         request_id: flags.requestId,
       },
     }),
-    renderObject({ text: stored }),
+    stored === "" && storedAttachments.length > 0 ? "" : renderObject({ text: stored }),
+    storedAttachments.length > 0
+      ? renderList("attachments", storedAttachments, [field("name"), field("type"), field("bytes")])
+      : "",
     renderObject({ note: notes }),
     renderHelp(help),
   );
@@ -296,8 +340,10 @@ async function renderSent(
 export async function chatSendCommand(account: string, args: string[]): Promise<string> {
   // Everything that can be refused without touching Chat is refused first.
   const flags = parseSendFlags(args);
-  const mentions = expandMentions(readBody(flags.body));
-  const text = mentions.body;
+  const mentions = flags.body ? expandMentions(readBody(flags.body)) : undefined;
+  const text = mentions?.body;
+  const files = checkAttachments(flags.files);
+  if (files.length > 0) checkUploadScope(account);
 
   const api = await chatClient(account);
   const space = await resolveSpace(api, account, flags.target);
@@ -314,17 +360,37 @@ export async function chatSendCommand(account: string, args: string[]): Promise<
 
   // Chat posts an unresolvable mention as the literal text <chat-user>, so a
   // mention of anyone outside the conversation is refused before sending.
-  try {
-    await checkMentions(api, spaceName, spaceId, mentions);
-  } catch (err) {
-    if (err instanceof AxiError) throw err;
-    throw chatError(err, { account, operation: "chat.spaces.members.list", space: spaceId });
+  if (mentions) {
+    try {
+      await checkMentions(api, spaceName, spaceId, mentions);
+    } catch (err) {
+      if (err instanceof AxiError) throw err;
+      throw chatError(err, { account, operation: "chat.spaces.members.list", space: spaceId });
+    }
   }
 
   // The request id rides as the message's client-assigned id. Chat refuses a
   // second message with the same id here, so a replay is recognized by Chat's
   // own answer rather than guessed from timing.
   const messageId = `client-${flags.requestId}`;
+  const fetchExisting = () =>
+    api.spaces.messages
+      .get({ name: `${spaceName}/messages/${messageId}`, markupSyntax: "MARKUP_SYNTAX_MARKDOWN" })
+      .catch(() => undefined);
+
+  let attachment: chat_v1.Schema$Attachment[] | undefined;
+  if (files.length > 0) {
+    // A retry of a message that already exists must not upload again: look
+    // first. Only a caller's id can already exist — a generated one is new.
+    if (flags.requestIdGiven) {
+      const existing = await fetchExisting();
+      if (existing?.data?.name) {
+        return renderSent(account, api, space, existing.data, flags, "already_sent");
+      }
+    }
+    const refs = await uploadAttachments(api, { account, spaceName, spaceId }, files);
+    attachment = refs.map((attachmentDataRef) => ({ attachmentDataRef }));
+  }
 
   try {
     const res = await api.spaces.messages.create({
@@ -334,20 +400,19 @@ export async function chatSendCommand(account: string, args: string[]): Promise<
       // top-level message in front of a different audience.
       messageReplyOption: flags.thread ? "REPLY_MESSAGE_OR_FAIL" : undefined,
       requestBody: {
-        text,
+        ...(text !== undefined ? { text } : {}),
+        ...(attachment ? { attachment } : {}),
         markupSyntax: "MARKUP_SYNTAX_MARKDOWN",
         ...(flags.thread ? { thread: { name: `${spaceName}/threads/${flags.thread}` } } : {}),
       },
     });
-    return renderSent(account, api, space, res.data, flags, "sent");
+    return renderSent(account, api, space, res.data, flags, "sent", files);
   } catch (err) {
     const status = statusOf(err);
     const message = messageOf(err);
 
     if (status === 409 || /already exists/i.test(message)) {
-      const existing = await api.spaces.messages
-        .get({ name: `${spaceName}/messages/${messageId}`, markupSyntax: "MARKUP_SYNTAX_MARKDOWN" })
-        .catch(() => undefined);
+      const existing = await fetchExisting();
       if (existing) return renderSent(account, api, space, existing.data, flags, "already_sent");
     }
 
@@ -366,6 +431,15 @@ export async function chatSendCommand(account: string, args: string[]): Promise<
       thread: flags.thread,
     });
     translated.suggestions.unshift("Nothing was posted — Chat refused the message");
+    if (files.length > 0 && text === undefined && status === 400) {
+      // Google's guide says a user-auth message must include text; whether an
+      // attachment-only one is refused is unverified (chat-send.md).
+      translated.suggestions.splice(
+        1,
+        0,
+        "Chat may require text alongside attachments — add --text",
+      );
+    }
     throw translated;
   }
 }
