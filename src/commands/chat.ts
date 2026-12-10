@@ -136,13 +136,14 @@ ${renderAlternatives(SUBCOMMANDS)}subcommand help:
   gws-axi chat download --help     save a message's attachments
   gws-axi chat wait --help         block until a new message arrives
   gws-axi chat watch --help        stream new messages, one line each
-  gws-axi chat send --help         post a message
+  gws-axi chat send --help         post a message, with --file attachments
   gws-axi chat react --help        add an emoji reaction (unreact removes it)
   gws-axi chat mark-read --help    mark conversations read
   gws-axi chat mark-unread --help  mark a conversation unread from a point
 examples:
   gws-axi chat spaces
   gws-axi chat send AAAAxyz --text "@bob@example.com the feed is back up" --account you@example.com
+  gws-axi chat send AAAAxyz --file ./chart.png --text "Today's chart" --account you@example.com
   gws-axi chat messages AAAAxyz --since today
   gws-axi chat messages --with bob@example.com
   gws-axi chat search budget --since -7d
