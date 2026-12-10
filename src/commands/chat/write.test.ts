@@ -6,6 +6,7 @@ import { AxiError } from "axi-sdk-js";
 import { allApis } from "../../auth/scopes.js";
 import { writeSetupHtml } from "../../auth/setup-html.js";
 import { defaultSetupState, SETUP_STEP_ORDER } from "../../config.js";
+import { blockedExtension } from "./attachments.js";
 import { isAlreadyRead, isAlreadyUnreadFrom, parseMarkUnreadFlags } from "./read-state.js";
 import {
   appNotConfigured,
@@ -50,6 +51,20 @@ describe("chat send flags", () => {
     expect(errorFrom(() => parseSendFlags(["AAAA", "-", "--text", "a"], newId)).message).toContain(
       "exactly one",
     );
+  });
+
+  it("takes repeated --file, and makes the body optional only then", () => {
+    const flags = parseSendFlags(["AAAA", "--file", "a.png", "--file", "b.pdf"], newId);
+    expect(flags.files).toEqual(["a.png", "b.pdf"]);
+    expect(flags.body).toBeUndefined();
+    expect(parseSendFlags(["AAAA", "--text", "hi", "--file", "a.png"], newId).body).toEqual({
+      kind: "text",
+      text: "hi",
+    });
+    expect(errorFrom(() => parseSendFlags(["AAAA"], newId)).message).toContain("--file");
+    expect(
+      errorFrom(() => parseSendFlags(["AAAA", "--file", "a", "--text", "a", "-"], newId)).message,
+    ).toContain("exactly one");
   });
 
   it("refuses more than one conversation — there is no broadcast", () => {
@@ -285,4 +300,22 @@ describe("Chat app configuration guidance", () => {
     expect(joined).not.toContain("enable Chat sending");
     expect(joined).not.toContain("hangouts-chat");
   });
+});
+
+describe("blockedExtension", () => {
+  it.each([
+    ["setup.exe", "exe"],
+    ["SCRIPT.JS", "js"],
+    ["tool.exe.gz", "exe"],
+    ["macro.vbs.bz2", "vbs"],
+  ])("blocks %s", (name, ext) => {
+    expect(blockedExtension(name)).toBe(ext);
+  });
+
+  it.each(["chart.png", "report.pdf", "notes.tar.gz", "Makefile", "data.json"])(
+    "lets %s through",
+    (name) => {
+      expect(blockedExtension(name)).toBeUndefined();
+    },
+  );
 });

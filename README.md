@@ -558,6 +558,7 @@ gws-axi chat watch --all --mentions-me           # one line per new message, for
 gws-axi chat send <space> --text "Feed is back up — @bob@example.com can you confirm?" --account you@example.com   # SENDS; @email mentions
 gws-axi chat send <space> --thread <id> --body-file reply.md --account you@example.com
 gws-axi chat send <space> - --request-id deploy-4821 --account you@example.com  # stdin; safe to retry
+gws-axi chat send <space> --text "Today's chart" --file chart.png --account you@example.com  # attach files; --file repeats
 gws-axi chat react <space> <messageId> --emoji 👍 --account you@example.com  # unreact takes it back
 gws-axi chat mark-read <space> --account you@example.com
 gws-axi chat mark-unread <space> --from <messageId> --account you@example.com
@@ -569,7 +570,7 @@ Conversations are addressed by id (from `chat spaces`) or by `--with <email>` �
 
 <sub>`chat wait` and `chat watch` poll (every 15s; 30s with `--all`), skip your own messages unless `--include-mine`, and never mark anything read. Every run ends with a cursor; `--after <cursor>` resumes with nothing skipped or repeated. Default timeouts — 9m for `wait`, 29m for `watch` — sit just under common agent-harness limits, and a timeout exits 0.</sub>
 
-<sub>`chat send` posts immediately to **one** conversation and can't be undone from gws-axi. The body is Markdown; mention someone with `@` + their email (`@bob@example.com`) — they must be in the conversation, or nothing is sent. Pass `--request-id` to make a send safe to retry — a second send with the same id posts nothing. Sending needs a Chat app configured on your Google Cloud project (Chat API → Configuration); its name appears beside each message. Marking read is conversation-level only: Google's API can't mark a thread read.</sub>
+<sub>`chat send` posts immediately to **one** conversation and can't be undone from gws-axi. The body is Markdown; mention someone with `@` + their email (`@bob@example.com`) — they must be in the conversation, or nothing is sent. Pass `--request-id` to make a send safe to retry — a second send with the same id posts nothing. `--file <path>` (repeatable, up to 200 MB each) attaches files, and then the text is optional; files are checked before anything is uploaded, and a retry with the same `--request-id` uploads nothing. Sending needs a Chat app configured on your Google Cloud project (Chat API → Configuration); its name appears beside each message. Marking read is conversation-level only: Google's API can't mark a thread read.</sub>
 
 ## Known issues & roadmap
 
