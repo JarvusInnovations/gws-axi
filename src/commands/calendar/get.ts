@@ -19,7 +19,8 @@ examples:
 output:
   Event metadata (summary, start/end, status, creator, organizer,
   location, hangout link, htmlLink) plus the attendee list with each
-  person's response status. Description is truncated to 500 chars by
+  person's response status and a ✓ in its optional column for an
+  optional guest. Description is truncated to 500 chars by
   default — use --full to see the complete body.
 
   A conference{} block surfaces the provider-uniform join link when the

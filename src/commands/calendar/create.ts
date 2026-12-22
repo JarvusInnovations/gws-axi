@@ -10,10 +10,10 @@ import {
   setAvailability,
   type Availability,
 } from "./availability.js";
-import { withSelf, type SelfAttendee } from "./self-attendee.js";
+import { optionalEmails, withSelf, type SelfAttendee } from "./self-attendee.js";
 
 export const CREATE_HELP = `usage: gws-axi calendar create --summary <text> --start <iso> [flags]
-flags[16]:
+flags[17]:
   --summary <text>       REQUIRED — event title
   --start <iso>          REQUIRED — event start (ISO datetime or YYYY-MM-DD for all-day)
   --end <iso>            End time (default: start + 1h for timed, start + 1d for all-day)
@@ -24,7 +24,9 @@ flags[16]:
   --attendees <emails>   Comma-separated emails (no spaces). Invites sent per --send-updates.
                          You (the --account) are added as an accepted guest, as in the
                          Calendar UI, unless already listed
-  --no-self              With --attendees: organize without being on the guest list
+  --optional-attendees <es> Comma-separated emails invited as optional guests. Works with
+                         or without --attendees; an address may not be in both
+  --no-self              With guests: organize without being on the guest list
   --timezone <tz>        IANA TZ (e.g. America/New_York) for timed events (default: calendar's tz)
   --recurrence <rrule>   RFC 5545 RRULE (e.g. "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR")
   --free                 Show as free: the event doesn't block your availability
@@ -37,14 +39,15 @@ examples:
   gws-axi calendar create --summary "Holiday" --start 2026-05-26 --all-day
   gws-axi calendar create --summary "Pickup window" --start 2026-04-22T15:00 --duration 3h --free
   gws-axi calendar create --summary "1:1" --start 2026-04-22T10:00 --end 2026-04-22T10:30 --attendees alice@x.com,bob@x.com --send-updates all
+  gws-axi calendar create --summary "Review" --start 2026-04-22T13:00 --attendees alice@example.com --optional-attendees bob@example.com
   gws-axi calendar create --summary "Intro call" --start 2026-04-22T11:00 --attendees alice@example.com,bob@example.com --no-self
 notes:
   --send-updates defaults to "none" so agent-created events don't spam
   invited guests with notifications unless explicitly requested. Pass
   --send-updates all for production-style invite behavior.
   The Calendar API lists only the guests it is given; it does not add the
-  organizer the way the Calendar UI does, so when --attendees is given,
-  create adds you to it. "You" is always the signed-in account's address,
+  organizer the way the Calendar UI does, so when --attendees or
+  --optional-attendees is given, create adds you as a required guest. "You" is always the signed-in account's address,
   also when --calendar names a secondary calendar (Google then records
   that calendar as the organizer, but you are the one attending).
 output:
@@ -52,7 +55,8 @@ output:
   organizer, attendee_count, self_attendee, htmlLink) plus an
   \`action: created\` line. self_attendee is one of: added | already listed
   | omitted (--no-self) | n/a (no guests). attendee_count includes you
-  when you were added.
+  when you were added. optional_attendees lists the optional guests, as
+  Google stored them, when there are any.
 `;
 
 const CREATE_FLAGS = [
@@ -66,6 +70,7 @@ const CREATE_FLAGS = [
   "--free",
   "--location",
   "--no-self",
+  "--optional-attendees",
   "--recurrence",
   "--send-updates",
   "--start",
@@ -83,6 +88,7 @@ interface ParsedFlags {
   location: string | undefined;
   attendees: string[];
   noSelf: boolean;
+  optionalAttendees: string[];
   timezone: string | undefined;
   recurrence: string | undefined;
   availability: Availability | undefined;
@@ -116,6 +122,7 @@ export function parseFlags(args: string[]): ParsedFlags {
     location: undefined,
     attendees: [],
     noSelf: false,
+    optionalAttendees: [],
     timezone: undefined,
     recurrence: undefined,
     sendUpdates: "none",
@@ -155,6 +162,13 @@ export function parseFlags(args: string[]): ParsedFlags {
         break;
       case "--attendees":
         flags.attendees = next
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        i++;
+        break;
+      case "--optional-attendees":
+        flags.optionalAttendees = next
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean);
@@ -222,7 +236,12 @@ function buildEventBody(
   };
   if (flags.description !== undefined) body.description = flags.description;
   if (flags.location !== undefined) body.location = flags.location;
-  const { attendees, selfAttendee } = withSelf(flags.attendees, self, flags.noSelf);
+  const { attendees, selfAttendee } = withSelf(
+    flags.attendees,
+    self,
+    flags.noSelf,
+    flags.optionalAttendees,
+  );
   if (attendees) body.attendees = attendees;
   if (flags.recurrence) {
     const line = flags.recurrence.startsWith("RRULE:")
@@ -322,6 +341,8 @@ export async function calendarCreateCommand(account: string, args: string[]): Pr
     availability: availabilityOf(created),
     send_updates: flags.sendUpdates,
   };
+  const optional = optionalEmails(created);
+  if (optional.length > 0) event.optional_attendees = optional;
   if (created.location) event.location = created.location;
   if (created.htmlLink) event.html_link = created.htmlLink;
   if (created.recurrence?.length) event.recurrence = created.recurrence;

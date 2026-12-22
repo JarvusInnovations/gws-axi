@@ -1,3 +1,4 @@
+import { AxiError } from "axi-sdk-js";
 import type { calendar_v3 } from "googleapis";
 
 /**
@@ -16,14 +17,52 @@ function lists(attendees: calendar_v3.Schema$EventAttendee[], self: string): boo
   return attendees.some((a) => sameEmail(a.email, self));
 }
 
-/** The create request's attendee list, with self added unless listed or `--no-self`. */
+/** Refuse an address given in two attendee lists that contradict each other. */
+export function rejectOverlap(a: string[], aFlag: string, b: string[], bFlag: string): void {
+  const clash = a.filter((x) => b.some((y) => sameEmail(x, y)));
+  if (clash.length > 0) {
+    throw new AxiError(
+      `${clash.join(", ")} given in both ${aFlag} and ${bFlag}`,
+      "VALIDATION_ERROR",
+      [`List each guest once: ${aFlag} for required, ${bFlag} for optional`],
+    );
+  }
+}
+
+/** Addresses of the optional guests on an event, as Google returned them. */
+export function optionalEmails(event: calendar_v3.Schema$Event): string[] {
+  return (event.attendees ?? []).filter((a) => a.optional && a.email).map((a) => a.email as string);
+}
+
+/**
+ * The create request's attendee list: required guests, then optional ones
+ * (`optional: true`), then self as an accepted required guest unless already
+ * listed or `--no-self`. Self is never optional.
+ */
 export function withSelf(
   emails: string[],
   self: string,
   noSelf: boolean,
+  optional: string[] = [],
 ): { attendees: calendar_v3.Schema$EventAttendee[] | undefined; selfAttendee: SelfAttendee } {
-  if (emails.length === 0) return { attendees: undefined, selfAttendee: "n/a (no guests)" };
-  const attendees: calendar_v3.Schema$EventAttendee[] = emails.map((email) => ({ email }));
+  rejectOverlap(emails, "--attendees", optional, "--optional-attendees");
+  if (optional.some((e) => sameEmail(e, self))) {
+    throw new AxiError(
+      `${self} is the account creating the event and cannot be an optional guest`,
+      "VALIDATION_ERROR",
+      [
+        "Drop it from --optional-attendees: you are added as a required guest",
+        "Or pass --no-self to organize without being on the guest list",
+      ],
+    );
+  }
+  if (emails.length === 0 && optional.length === 0) {
+    return { attendees: undefined, selfAttendee: "n/a (no guests)" };
+  }
+  const attendees: calendar_v3.Schema$EventAttendee[] = [
+    ...emails.map((email) => ({ email })),
+    ...optional.map((email) => ({ email, optional: true })),
+  ];
   if (lists(attendees, self)) return { attendees, selfAttendee: "already listed" };
   if (noSelf) return { attendees, selfAttendee: "omitted (--no-self)" };
   attendees.push({ email: self, responseStatus: "accepted" });
