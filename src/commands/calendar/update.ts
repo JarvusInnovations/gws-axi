@@ -10,6 +10,7 @@ import {
   setAvailability,
   type Availability,
 } from "./availability.js";
+import { organizerDroppedWarning } from "./self-attendee.js";
 
 export const UPDATE_HELP = `usage: gws-axi calendar update <event-id> [flags]
 args[1]:
@@ -41,6 +42,9 @@ notes:
   (might produce a negative-duration event — the API will reject).
   For attendee changes: --add/--remove merge with the existing list via a
   read-modify-write (two API calls); --replace-attendees overwrites in one.
+  If --remove-attendees or --replace-attendees leaves guests on an event
+  you organize but takes you off its guest list, the update still runs
+  and the output adds a \`warning\` naming the command that adds you back.
 `;
 
 const UPDATE_FLAGS = [
@@ -349,15 +353,23 @@ export async function calendarUpdateCommand(account: string, args: string[]): Pr
 
   const blocks: string[] = [];
   const changedFields = Object.keys(body).map((k) => (k === "transparency" ? "availability" : k));
-  blocks.push(
-    renderObject({
-      action: "updated",
-      account,
-      calendar: flags.calendar,
-      fields_changed: changedFields,
-      send_updates: flags.sendUpdates,
-    }),
-  );
+  const action: Record<string, unknown> = {
+    action: "updated",
+    account,
+    calendar: flags.calendar,
+    fields_changed: changedFields,
+    send_updates: flags.sendUpdates,
+  };
+  const warning = organizerDroppedWarning({
+    self: account,
+    calendar: flags.calendar,
+    before: existing,
+    after: updated,
+    replaced: flags.replaceAttendees !== undefined,
+    removed: flags.removeAttendees.length > 0,
+  });
+  if (warning) action.warning = warning;
+  blocks.push(renderObject(action));
 
   const attendees = updated.attendees ?? [];
   blocks.push(
