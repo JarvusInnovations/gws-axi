@@ -37,16 +37,16 @@ examples:
   gws-axi calendar create --summary "Holiday" --start 2026-05-26 --all-day
   gws-axi calendar create --summary "Pickup window" --start 2026-04-22T15:00 --duration 3h --free
   gws-axi calendar create --summary "1:1" --start 2026-04-22T10:00 --end 2026-04-22T10:30 --attendees alice@x.com,bob@x.com --send-updates all
-  gws-axi calendar create --summary "Intro: Alice + Bob" --start 2026-04-22T11:00 --attendees alice@x.com,bob@x.com --no-self
+  gws-axi calendar create --summary "Intro call" --start 2026-04-22T11:00 --attendees alice@example.com,bob@example.com --no-self
 notes:
   --send-updates defaults to "none" so agent-created events don't spam
   invited guests with notifications unless explicitly requested. Pass
   --send-updates all for production-style invite behavior.
   The Calendar API lists only the guests it is given; it does not add the
-  organizer the way the Calendar UI does. So with --attendees, create adds
-  you itself. "You" is always the signed-in account's own address, also
-  when --calendar names a secondary calendar (Google then records that
-  calendar as the organizer, but you are the one attending).
+  organizer the way the Calendar UI does, so when --attendees is given,
+  create adds you to it. "You" is always the signed-in account's address,
+  also when --calendar names a secondary calendar (Google then records
+  that calendar as the organizer, but you are the one attending).
 output:
   Returns the newly-created event's key fields (id, summary, start, end,
   organizer, attendee_count, self_attendee, htmlLink) plus an
@@ -202,7 +202,7 @@ function toDateOnly(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-export function buildEventBody(
+function buildEventBody(
   flags: ParsedFlags,
   self: string,
 ): { body: calendar_v3.Schema$Event; selfAttendee: SelfAttendee } {
