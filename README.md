@@ -276,6 +276,8 @@ gws-axi calendar respond <event-id> --response accepted
 
 Writes default `--send-updates` to `none` so agent-created events don't spam attendees. Pass `--send-updates all` for production-style invite behavior. `--free` / `--busy` set whether the event blocks your availability.
 
+`create --attendees` puts you (the signed-in account) on the guest list as accepted, the way the Calendar UI does; the API alone leaves the organizer off. Pass `--no-self` to organize without being a guest. The output's `self_attendee` says which happened (`added`, `already listed`, `omitted (--no-self)`, `n/a (no guests)`). If `update --remove-attendees` or `--replace-attendees` takes you off the guest list of an event you organize, the update still runs and prints a `warning` with the command that adds you back.
+
 Every time is shown with your local offset, whatever zone the calendar or event was set in; a differing zone is noted (`set in <zone>`) rather than applied. Join links for Teams, Zoom, and Webex meetings organized outside Google are often only in the description — gws-axi pulls them from there and says when it did (`conference_source`).
 
 ### Gmail
