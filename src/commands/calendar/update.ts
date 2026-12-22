@@ -10,11 +10,17 @@ import {
   setAvailability,
   type Availability,
 } from "./availability.js";
+import {
+  optionalEmails,
+  organizerDroppedWarning,
+  rejectOverlap,
+  sameEmail,
+} from "./self-attendee.js";
 
 export const UPDATE_HELP = `usage: gws-axi calendar update <event-id> [flags]
 args[1]:
   <event-id>             Event ID to update (from \`calendar events\` or \`calendar get\`)
-flags[15]:
+flags[16]:
   --summary <text>       New event title
   --start <iso>          New start time (ISO datetime or YYYY-MM-DD for all-day)
   --end <iso>            New end time
@@ -22,8 +28,11 @@ flags[15]:
   --description <text>   Replace description (pass empty string to clear)
   --location <text>      Replace location
   --add-attendees <es>   Comma-separated emails to add (merges with existing)
-  --remove-attendees <es> Comma-separated emails to remove
-  --replace-attendees <es> Comma-separated emails — REPLACES entire attendee list
+  --add-optional-attendees <es> Comma-separated emails to add as optional guests (merges);
+                         a guest already on the list as required is made optional
+  --remove-attendees <es> Comma-separated emails to remove (required or optional)
+  --replace-attendees <es> Comma-separated emails — REPLACES entire attendee list, all
+                         required; add optional guests to it with --add-optional-attendees
   --free                 Show as free: the event stops blocking your availability
   --busy                 Show as busy
   --timezone <tz>        IANA zone for new --start/--end values
@@ -34,6 +43,7 @@ examples:
   gws-axi calendar update abc_123 --summary "Team sync (rescheduled)"
   gws-axi calendar update abc_123 --start 2026-04-22T15:00 --duration 30m
   gws-axi calendar update abc_123 --add-attendees eve@x.com --send-updates all
+  gws-axi calendar update abc_123 --add-optional-attendees bob@example.com
   gws-axi calendar update abc_123 --free
 notes:
   Uses events.patch — only specified fields change; everything else stays
@@ -41,10 +51,18 @@ notes:
   (might produce a negative-duration event — the API will reject).
   For attendee changes: --add/--remove merge with the existing list via a
   read-modify-write (two API calls); --replace-attendees overwrites in one.
+  An address in both --add-attendees (or --replace-attendees) and
+  --add-optional-attendees is a usage error. The output lists the optional
+  guests (optional_attendees) and any guest switched from required to
+  optional (made_optional).
+  If --remove-attendees or --replace-attendees leaves guests on an event
+  you organize but takes you off its guest list, the update still runs
+  and the output adds a \`warning\` naming the command that adds you back.
 `;
 
 const UPDATE_FLAGS = [
   "--add-attendees",
+  "--add-optional-attendees",
   "--busy",
   "--calendar",
   "--description",
@@ -69,6 +87,7 @@ interface ParsedFlags {
   description: string | undefined;
   location: string | undefined;
   addAttendees: string[];
+  addOptionalAttendees: string[];
   removeAttendees: string[];
   replaceAttendees: string[] | undefined;
   timezone: string | undefined;
@@ -92,6 +111,7 @@ export function parseFlags(args: string[]): ParsedFlags {
   let eventId: string | undefined;
   const flags: Partial<ParsedFlags> = {
     addAttendees: [],
+    addOptionalAttendees: [],
     removeAttendees: [],
     replaceAttendees: undefined,
     sendUpdates: "none",
@@ -128,6 +148,13 @@ export function parseFlags(args: string[]): ParsedFlags {
         break;
       case "--add-attendees":
         flags.addAttendees = next
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        i++;
+        break;
+      case "--add-optional-attendees":
+        flags.addOptionalAttendees = next
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean);
@@ -192,7 +219,7 @@ export function parseFlags(args: string[]): ParsedFlags {
 function buildPatchBody(
   flags: ParsedFlags,
   existing: calendar_v3.Schema$Event,
-): calendar_v3.Schema$Event {
+): { body: calendar_v3.Schema$Event; madeOptional: string[] } {
   const body: calendar_v3.Schema$Event = {};
 
   if (flags.summary !== undefined) body.summary = flags.summary;
@@ -260,7 +287,11 @@ function buildPatchBody(
   // Attendees
   if (flags.replaceAttendees !== undefined) {
     body.attendees = flags.replaceAttendees.map((email) => ({ email }));
-  } else if (flags.addAttendees.length > 0 || flags.removeAttendees.length > 0) {
+  } else if (
+    flags.addAttendees.length > 0 ||
+    flags.removeAttendees.length > 0 ||
+    flags.addOptionalAttendees.length > 0
+  ) {
     const existingAttendees = existing.attendees ?? [];
     const removeSet = new Set(flags.removeAttendees.map((e) => e.toLowerCase()));
     const keptExisting = existingAttendees.filter(
@@ -277,7 +308,23 @@ function buildPatchBody(
     body.attendees = [...keptExisting, ...additions];
   }
 
-  return body;
+  // Optional guests merge onto whichever list the steps above produced. A
+  // guest already listed as required is switched to optional, not duplicated.
+  const madeOptional: string[] = [];
+  if (body.attendees && flags.addOptionalAttendees.length > 0) {
+    const list = body.attendees;
+    for (const email of flags.addOptionalAttendees) {
+      const at = list.findIndex((a) => sameEmail(a.email, email));
+      if (at === -1) {
+        list.push({ email, optional: true });
+      } else if (!list[at].optional) {
+        list[at] = { ...list[at], optional: true };
+        madeOptional.push(list[at].email ?? email);
+      }
+    }
+  }
+
+  return { body, madeOptional };
 }
 
 export async function calendarUpdateCommand(account: string, args: string[]): Promise<string> {
@@ -294,13 +341,29 @@ export async function calendarUpdateCommand(account: string, args: string[]): Pr
     flags.addAttendees.length > 0 ||
     flags.removeAttendees.length > 0 ||
     flags.replaceAttendees !== undefined ||
+    flags.addOptionalAttendees.length > 0 ||
     flags.availability !== undefined;
   if (!hasChanges) {
     throw new AxiError("No update flags provided — nothing to change", "VALIDATION_ERROR", [
       "Pass at least one of --summary, --start, --end, --duration,",
-      "--description, --location, --add-attendees, --remove-attendees,",
+      "--description, --location, --add-attendees, --add-optional-attendees, --remove-attendees,",
       "--replace-attendees, --free, or --busy",
     ]);
+  }
+
+  rejectOverlap(
+    flags.addAttendees,
+    "--add-attendees",
+    flags.addOptionalAttendees,
+    "--add-optional-attendees",
+  );
+  if (flags.replaceAttendees !== undefined) {
+    rejectOverlap(
+      flags.replaceAttendees,
+      "--replace-attendees",
+      flags.addOptionalAttendees,
+      "--add-optional-attendees",
+    );
   }
 
   const api = await calendarClient(account);
@@ -329,7 +392,7 @@ export async function calendarUpdateCommand(account: string, args: string[]): Pr
     throw translated;
   }
 
-  const body = buildPatchBody(flags, existing);
+  const { body, madeOptional } = buildPatchBody(flags, existing);
 
   let updated: calendar_v3.Schema$Event;
   try {
@@ -349,31 +412,39 @@ export async function calendarUpdateCommand(account: string, args: string[]): Pr
 
   const blocks: string[] = [];
   const changedFields = Object.keys(body).map((k) => (k === "transparency" ? "availability" : k));
-  blocks.push(
-    renderObject({
-      action: "updated",
-      account,
-      calendar: flags.calendar,
-      fields_changed: changedFields,
-      send_updates: flags.sendUpdates,
-    }),
-  );
+  const action: Record<string, unknown> = {
+    action: "updated",
+    account,
+    calendar: flags.calendar,
+    fields_changed: changedFields,
+    send_updates: flags.sendUpdates,
+  };
+  const warning = organizerDroppedWarning({
+    self: account,
+    calendar: flags.calendar,
+    before: existing,
+    after: updated,
+    replaced: flags.replaceAttendees !== undefined,
+    removed: flags.removeAttendees.length > 0,
+  });
+  if (madeOptional.length > 0) action.made_optional = madeOptional;
+  if (warning) action.warning = warning;
+  blocks.push(renderObject(action));
 
   const attendees = updated.attendees ?? [];
-  blocks.push(
-    renderObject({
-      event: {
-        id: updated.id ?? "",
-        summary: updated.summary ?? "",
-        start: formatEventTime(updated.start),
-        end: formatEventTime(updated.end),
-        status: updated.status ?? "",
-        attendee_count: attendees.length,
-        availability: availabilityOf(updated),
-        html_link: updated.htmlLink ?? "",
-      },
-    }),
-  );
+  const event: Record<string, unknown> = {
+    id: updated.id ?? "",
+    summary: updated.summary ?? "",
+    start: formatEventTime(updated.start),
+    end: formatEventTime(updated.end),
+    status: updated.status ?? "",
+    attendee_count: attendees.length,
+  };
+  const optional = optionalEmails(updated);
+  if (optional.length > 0) event.optional_attendees = optional;
+  event.availability = availabilityOf(updated);
+  event.html_link = updated.htmlLink ?? "";
+  blocks.push(renderObject({ event }));
 
   const suggestions: string[] = [];
   suggestions.push(
