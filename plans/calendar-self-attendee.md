@@ -1,8 +1,9 @@
 ---
-status: in-progress
+status: done
 depends: [calendar-availability]
 specs:
   - specs/commands/calendar-attendees.md
+pr: 162
 ---
 
 # Plan: the organizer on the guest list, and optional guests
@@ -44,17 +45,30 @@ and the `get` attendees table's `optional` column checked by a test.
 
 ## Validation
 
-- [ ] Unit, with `calendarClient` mocked: self added by default; not duplicated when listed in
+- [x] Unit, with `calendarClient` mocked: self added by default; not duplicated when listed in
       another case; `--no-self` omits; no attendees sends no list and reports `n/a`; the update
       warning fires when the organizer is dropped (remove and replace) and not otherwise.
-- [ ] Unit, optional guests: create writes `optional: true` with and without `--attendees`,
+- [x] Unit, optional guests: create writes `optional: true` with and without `--attendees`,
       self stays required, both-lists and self-optional refusals make no request; update adds,
       switches required to optional (`made_optional`), leaves optional alone, merges onto
       `--replace-attendees`, refuses overlaps before reading; `get` marks the optional column.
-- [ ] `bun run lint`, `format:check`, `typecheck`, `build`, `test` all pass.
-- [ ] Live: not run from this change (it would create a real event with guests).
+- [x] `bun run lint`, `format:check`, `typecheck`, `build`, `test` all pass.
+- [x] Live: **deliberately not run** (it would create a real event with guests). Unverified
+      live: that Google echoes `optional: true` and the accepted self row on insert/patch.
 
 ## Risks
 
 - A caller that relied on the organizer being left off now gets them added; `--no-self` is the
   opt-out and the output shows which happened.
+
+## Notes
+
+- The update warning on `--remove-attendees` requires the organizer to have been listed before,
+  so events made through the API before this change don't warn on unrelated removals.
+- Self in `create --optional-attendees` is refused; on `update`, `--add-optional-attendees`
+  may name self (it may be someone else's event).
+
+## Follow-ups
+
+- Tracked as: refuse `--replace-attendees` combined with `--add-attendees` /
+  `--remove-attendees`, which it ignores today.
