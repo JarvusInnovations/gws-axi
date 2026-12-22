@@ -5,7 +5,7 @@ specs:
   - specs/commands/calendar-attendees.md
 ---
 
-# Plan: the organizer on the guest list
+# Plan: the organizer on the guest list, and optional guests
 
 ## Scope
 
@@ -14,11 +14,18 @@ already listed or `--no-self` is passed, and reports `self_attendee`. `calendar 
 when `--replace-attendees` / `--remove-attendees` takes the organizer off a list that still has
 guests.
 
+Optional guests: `create --optional-attendees`, `update --add-optional-attendees` (switches a
+required guest to optional and reports `made_optional`), `optional_attendees` in both outputs,
+and the `get` attendees table's `optional` column checked by a test.
+
 **Out of scope:**
 
 - Changing `--add-attendees` (it never removes anyone).
 - Blocking an update that drops the organizer.
 - Adding self on `update` automatically.
+- `--replace-optional-attendees`: `--replace-attendees` + `--add-optional-attendees` covers it.
+- Rejecting `--replace-attendees` combined with `--add-attendees` / `--remove-attendees` (it
+  ignores them today; unchanged here).
 
 ## Implements
 
@@ -31,13 +38,19 @@ guests.
    `organizerDroppedWarning` for update.
 3. `create`: `--no-self` flag, self added in `buildEventBody`, `self_attendee` in the output.
 4. `update`: warning in the action block, computed from the event Google returns.
-5. Help text, README, agent notes.
+5. Optional guests: `--optional-attendees` on create, `--add-optional-attendees` on update
+   merged after the required-list step, overlap checks before any request.
+6. Help text, README, agent notes.
 
 ## Validation
 
 - [ ] Unit, with `calendarClient` mocked: self added by default; not duplicated when listed in
       another case; `--no-self` omits; no attendees sends no list and reports `n/a`; the update
       warning fires when the organizer is dropped (remove and replace) and not otherwise.
+- [ ] Unit, optional guests: create writes `optional: true` with and without `--attendees`,
+      self stays required, both-lists and self-optional refusals make no request; update adds,
+      switches required to optional (`made_optional`), leaves optional alone, merges onto
+      `--replace-attendees`, refuses overlaps before reading; `get` marks the optional column.
 - [ ] `bun run lint`, `format:check`, `typecheck`, `build`, `test` all pass.
 - [ ] Live: not run from this change (it would create a real event with guests).
 
