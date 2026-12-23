@@ -1,11 +1,12 @@
 ---
-status: in-progress
+status: done
 depends: [docs-markdown-write, docs-spacing-every-write]
 specs:
   - specs/behaviors/markdown-to-doc.md
   - specs/commands/docs-read.md
   - specs/commands/docs-write.md
 issues: [160, 83]
+pr: 165
 ---
 
 # Plan: Code blocks that look like code blocks
@@ -46,14 +47,14 @@ in the spec); code in table cells (GFM cannot hold one).
 
 ## Validation
 
-- [ ] `bun run lint`, `format:check`, `typecheck`, `build`, `test` pass.
-- [ ] Unit (writer): simple fence; fence with blank lines; fence at the top of a tab; fence at
+- [x] `bun run lint`, `format:check`, `typecheck`, `build`, `test` pass.
+- [x] Unit (writer): simple fence; fence with blank lines; fence at the top of a tab; fence at
       the end; two adjacent fences; fence followed by a list and by a table; fence inside a
       list item (unchanged behavior); indented block; append after content.
-- [ ] Unit (reader): new-style block with blank lines; old-style block with an interior blank
+- [x] Unit (reader): new-style block with blank lines; old-style block with an interior blank
       line; two adjacent new-style blocks read back as two; a shaded proportional paragraph
       and a zero-spaced one are not code; writer → simulated Doc → reader round trip.
-- [ ] Discovery document re-checked for a code-block request (revision recorded in the spec).
+- [x] Discovery document re-checked for a code-block request (revision recorded in the spec).
 
 ## Risks / unknowns
 
@@ -64,3 +65,22 @@ in the spec); code in table cells (GFM cannot hold one).
   explicit 0 arrives as `{ unit: "PT" }`. The reader treats a present dimension without a
   positive magnitude as explicit zero, and an absent one as inherited; both readings put the
   boundary at the writer's last line.
+
+## Notes
+
+- Discovery revision 20261217 (checked 2026-12-23): no code-block request or schema; the new
+  comment requests act on comment threads only. #83 stays upstream-blocked.
+- No live test account is documented for this repo, so no live writes were made; the PR body
+  carries the manual verification list (band contiguity, explicit-0pt JSON shape, append after
+  a block, an older Doc's read-back).
+- The shade is #F3F3F3, Docs' picker "light gray 3": Google publishes no colour for its native
+  block, and the API cannot read one back.
+- Fixed on the way: a fence with a blank line used to read back as two fences, and an indented
+  block was written with a trailing empty line.
+
+## Follow-ups
+
+- Fences inside list items are still written as monospace list items (spec § Code blocks);
+  a block form there would need list continuation paragraphs, which the converter does not
+  model yet.
+- Adopt the native code block when the API gains it (#83).
