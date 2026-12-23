@@ -209,13 +209,15 @@ that reads as one unit on the page, keeps its lines tight, and reads back as one
   extend it by hand. Google documents no colour for its native block, and the API cannot read
   one back, so the shade is a neutral light gray of this converter's choosing, not a copy of
   Google's.
-- **Tight inside, normal at the edges.** Every line has line spacing 100 (single) and 0pt
-  space above. Every line but the last has 0pt space below. The last line keeps the space
-  below of its named style, so the block is set off from what follows exactly as one
-  paragraph would be. The first line keeps whatever the spacing rules give the first
-  paragraph in its position (§ Spacing): 0pt at the top of a tab or a page, the table gap
-  after a table, and otherwise its named style's space above. So inside a block there is no
-  vertical gap between lines, and around it the tab's rhythm is unchanged.
+- **Tight inside, flush at the edges.** Every line has line spacing 100 (single), 0pt space
+  above and 0pt space below. The shading fills a paragraph's space below, and its space above
+  too when the line above it is shaded as well (both observed), so any space a code line
+  carried would show as gray inside the band. Instead the band ends exactly at its first and
+  last lines, and the gaps around a block belong to its unshaded neighbours (§ Spacing,
+  *Gaps around a code block*). There are two exceptions, both observed to render unshaded:
+  - a first line directly under a table keeps the table gap as its space above (§ Spacing);
+  - a last line directly above a table keeps its named style's space below, because a table
+    has no top margin to hold the gap.
 - **Inside a quote** the lines also carry the quote's indents, and the shading follows them.
 - **Inside a list item** a fence is not supported as a block. Each of its lines is written as a
   monospace list item at the item's level, without the shading or the tight spacing, as it was
@@ -239,8 +241,12 @@ that reads as one unit on the page, keeps its lines tight, and reads back as one
   between two code lines, or when it is shaded. So a blank line written by an older version
   (unshaded) reads back inside its fence, and so does a blank first or last line written by
   this one.
-- **Two blocks meet** where a shaded code line has a space below that is not an explicit 0pt:
-  the writer's last line. The fence closes there, so two adjacent fences read back as two.
+- **Two blocks meet** at the separator the writer puts between them (§ Spacing): an empty
+  paragraph in a proportional font is neither a code line nor a blank one, so the fence
+  closes there, and the separator, an empty paragraph, renders as nothing. A Doc written
+  by the first version of this rule has no separator. Its blocks end in a shaded line whose
+  space below is not an explicit 0pt (`documents.get` omits a zero magnitude, so an explicit
+  0pt arrives as `{ "unit": "PT" }`, observed), and the fence also closes after such a line.
   Unshaded lines (older writes, Google's importer) never split, as before.
 - Shading alone, or zero spacing alone, never makes a paragraph code: a shaded or tightly
   spaced paragraph in a proportional font reads back as an ordinary paragraph.
@@ -284,7 +290,9 @@ version, provenance), not content anyone reading the Doc wants.
 ### Spacing is a paragraph property
 
 The converter never writes an empty paragraph to make vertical space, and never leaves behind
-one that the API created. Space between blocks comes from the tab's named styles (Docs' own
+one that the API created, with one exception: the 1pt separator between two adjacent code
+blocks (*Gaps around a code block* below), where Docs gives no other paragraph that could
+carry the gap unshaded. Space between blocks comes from the tab's named styles (Docs' own
 default is `NORMAL_TEXT` with 10pt below), and from an explicit `spaceAbove`/`spaceBelow` on
 the one paragraph where a structure interrupts that rhythm:
 
@@ -310,13 +318,34 @@ the one paragraph where a structure interrupts that rhythm:
   whose own style already carries space above.
 - **Nothing between the lines of a code block.** A code block's lines are paragraphs, so each
   would otherwise carry the full paragraph gap and the block would read as double-spaced
-  text. Inside a block the converter sets 0pt above and below on each line (and single line
-  spacing), and leaves the block's two edges to the rules above: the first line is spaced as
-  any first paragraph in its position, the last keeps its named style's space below
-  (§ Code blocks). This adds no paragraph and removes none, so the guarantee against empty
-  spacer paragraphs is unchanged, and the space around a block still comes from the tab's
-  named style: `docs tabs update --paragraph-spacing` changes it there as it does after any
-  paragraph. Only the space *between* a block's own lines is fixed at zero.
+  text. Every line has 0pt above and below and single line spacing (§ Code blocks).
+- **Gaps around a code block.** A block's shading fills any space its own lines carry, so
+  the gap between a block and its neighbours is always carried by a neighbour that is not
+  shaded:
+  - *Above a block*: the paragraph above keeps its own space below, which renders unshaded.
+    This covers a paragraph, heading, list item, or a table, whose gap the first line carries
+    (§ Space after a table). The top of a tab or page needs no gap.
+  - *Below a block*: the paragraph that follows gets `spaceAbove` equal to the tab's
+    `NORMAL_TEXT` space-below, as under a table. That applies to a paragraph, list item or
+    page break. A heading keeps its own space above, and a table is covered by the last
+    line's own space below (§ Code blocks). At the end of a tab nothing follows and nothing
+    is added. A `docs append` into a tab whose last paragraph is shaded treats that
+    paragraph as a block above what it writes.
+  - *Between two blocks*: the second block's space above would be shaded, because the line
+    above it is shaded too. So the converter writes a **separator**, the one paragraph it
+    adds for space. It is an empty `NORMAL_TEXT` paragraph, unshaded, with 0pt above, line
+    spacing 100, and a 1pt newline. Its named style's space below is the gap, so it renders
+    as the gap and about a point more. This follows the stray-paragraph precedent above
+    (*Nothing before a table*): the only paragraph without content is one the layout leaves
+    no other way to carry, it takes no visible room of its own, and `docs read` renders it as
+    nothing. No request gives a paragraph a margin outside its shading, and every other
+    neighbour that could carry the gap is shaded.
+
+  **`--paragraph-spacing`** still sets the size of every gap. The gaps carried by a style's
+  own space below follow a later `docs tabs update --paragraph-spacing` (above a block,
+  between two blocks, before a table: observed). The gap below a block is an explicit
+  `spaceAbove`, like the gap under a table, so it keeps the value the tab had when it was
+  written until the content is written again.
 - **Paragraph spacing is guaranteed on every tab gws-axi writes.** An account's Doc template
   may give `NORMAL_TEXT` no space above or below at all. A Doc written into such a tab has no
   paragraph spacing anywhere: paragraphs, and the paragraph after a list, run together. So
@@ -387,9 +416,14 @@ nothing is left behind unmentioned.
 | Google's exporter drops a continuous section break, and drops a bottom-bordered empty paragraph too | Observed: neither comes back as `---` |
 | Because of the row above, Google's exporter fences only native code blocks: monospace paragraphs written through the API come back as inline code per line, whatever their spacing or newline styling | Observed: three encodings tried, none fenced |
 | Discovery revision 20261217 has no request or schema for a code block or a language: the `Request` union, `ParagraphStyle`, `TextStyle`, `StructuralElement` and `ParagraphElement` carry nothing of the kind, and the new comment requests (`insertComment`, `addCommentReply`, `updateCommentPost`, `deleteComment`, `deleteCommentReply`) act on comment threads only | **Checked 2026-12-23** against the live discovery document |
-| `ParagraphStyle.shading.backgroundColor` sets a paragraph's background, through `updateParagraphStyle` with the `shading` field | Documented (discovery). That adjacent shaded paragraphs with 0pt between them render as one unbroken band is **assumed, not yet observed** |
+| `ParagraphStyle.shading.backgroundColor` sets a paragraph's background, through `updateParagraphStyle` with the `shading` field. Adjacent shaded paragraphs with 0pt between them render as one unbroken band | **Observed 2026-12-23** (PDF export of throwaway Docs, 10pt Normal text) |
+| A shaded paragraph's **space below** is shaded when the next paragraph is a plain paragraph with the same indents, or a shaded one: the band runs down to the next paragraph's text, and two adjacent blocks become one band. It renders **unshaded** when a table, a list item or the end of the tab follows | **Observed 2026-12-23** |
+| A shaded paragraph's **space above** is shaded when the paragraph above is shaded too (a 10pt gap between two blocks rendered gray), and unshaded when a table is above it | **Observed 2026-12-23** |
+| An unshaded paragraph's own space above or below renders unshaded next to a shaded paragraph: a paragraph under a block with `spaceAbove`, the paragraph above a block, and an empty 1pt separator between two blocks all left a white gap with the bands ending flush | **Observed 2026-12-23** |
+| `docs tabs update --paragraph-spacing 24` on such a Doc moves the gaps carried by inherited space below (above a block, the separator between blocks, before a table) and leaves an explicit `spaceAbove` (under a block, under a table) at its written 10pt | **Observed 2026-12-23** |
+| `documents.get` reports an explicit 0pt space as a dimension with no magnitude, and an inherited one not at all, so the two can be told apart | **Observed 2026-12-23**: the reader's split of an earlier-style Doc into two fences depends on it, and did split |
 | A code block as one paragraph with `\u000b` breaks was weighed against one paragraph per line and not chosen. Google's exporter fences neither (the exporter row above), so the export is no better either way. Per-line paragraphs are what Google's importer and every earlier write produce, so `docs read` keeps one reading of a code block, not two; a person pressing Enter in the block makes a new paragraph, which then stays part of it; and a hard break already reads back as a Markdown hard break, which code would have to special-case. Copy and paste out of the editor give the same lines either way | Design choice, 2026-12-23 |
-| Inserting a table after a code block merges the table's stray paragraph into the block's last line, which then ends with the stray's newline in the following paragraph's font. The converter sets that newline back to `Roboto Mono`, so a blank last line is still a blank code line | Follows from the `insertTable` rows above; not separately observed |
+| Inserting a table after a code block merges the table's stray paragraph into the block's last line, which then ends with the stray's newline in the following paragraph's font. The converter sets that newline back to `Roboto Mono`, so a blank last line is still a blank code line | Follows from the `insertTable` rows above; a block before a table read back intact (**Observed 2026-12-23**) |
 | `insertTable` at a paragraph's start inserts a newline before the table; the new empty paragraph inherits the style and bullet of the paragraph it split off, and **the new cells' paragraphs inherit its text style too** (bold text after the table makes every cell bold) | Observed: a rule paragraph doubled until the new one was reset; **Observed 2026-10-08**: cells read back `bold: true` with no text of their own |
 | The empty paragraph before an inserted table cannot be deleted by its own range (400 `Cannot delete the requested range`), but deleting the newline that ends the *preceding* paragraph merges the two, and the merged paragraph keeps the preceding one's style — a `HEADING_1` stays a heading with the table directly below it | **Observed 2026-10-08** |
 | `insertText` with empty `text` is a 400 (`Insert text requests must specify text to insert`) | **Observed 2026-10-08** |
@@ -439,6 +473,8 @@ nothing is left behind unmentioned.
 - **Space is a paragraph property, never an empty paragraph.** The converter makes vertical
   space with `spaceAbove`/`spaceBelow` — the tab's named styles, or an explicit value where a
   structure interrupts them — and removes the empty paragraphs the API creates on the way.
+  The one paragraph it adds for space is the separator between two adjacent code blocks,
+  because Docs leaves nothing else to carry that gap outside the shading (§ Spacing).
 
   > **Why:** blank paragraphs are the formatting the owner removes by hand from every Doc that
   > arrives with them. They are invisible structure that `docs read` has to guess about, they
