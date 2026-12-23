@@ -59,7 +59,7 @@ in the spec); code in table cells (GFM cannot hold one).
 ## Risks / unknowns
 
 - **Shading contiguity** — that adjacent shaded paragraphs with no gap render as one band is
-  documented behavior of the editor, not observed through this converter. No live test
+  assumed, not observed (the spec's upstream row says so). No live test
   account is documented for this repo, so the PR carries a manual verification list.
 - **How `documents.get` reports an explicit 0pt** — proto3 JSON omits a zero magnitude, so an
   explicit 0 arrives as `{ unit: "PT" }`. The reader treats a present dimension without a
