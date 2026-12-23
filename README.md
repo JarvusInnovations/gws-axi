@@ -269,6 +269,9 @@ gws-axi calendar update <event-id> \
 
 gws-axi calendar update <event-id> --add-attendees eve@example.com   # or --remove-attendees / --replace-attendees
 
+gws-axi calendar create --summary "Core team" --start 2026-04-22T16:00 --duration 1h --meet
+gws-axi calendar update <event-id> --meet      # or --no-meet to take a Google Meet off
+
 gws-axi calendar delete <event-id>       # idempotent (404/410 → noop)
 
 gws-axi calendar respond <event-id> --response accepted
@@ -277,6 +280,8 @@ gws-axi calendar respond <event-id> --response accepted
 Writes default `--send-updates` to `none` so agent-created events don't spam attendees. Pass `--send-updates all` for production-style invite behavior. `--free` / `--busy` set whether the event blocks your availability.
 
 Optional guests: `create --optional-attendees bob@example.com` and `update --add-optional-attendees bob@example.com` (the latter also switches a required guest to optional); `get` marks them in its `optional` column. `create` with guests puts you (the signed-in account) on the guest list as accepted and required, the way the Calendar UI does; the API alone leaves the organizer off. Pass `--no-self` to organize without being a guest. The output's `self_attendee` says which happened (`added`, `already listed`, `omitted (--no-self)`, `n/a (no guests)`). If `update --remove-attendees` or `--replace-attendees` takes you off the guest list of an event you organize, the update still runs and prints a `warning` with the command that adds you back.
+
+Google Meet: **events created with guests now get a Meet when your Calendar setting "Automatically add Google Meet video conferences to events I create" is on**, matching the Calendar UI. (The API attaches a conference only when asked, so before this a CLI-made event never had one.) The same happens when `update` gives an event with no guests its first one. `--meet` attaches a Meet whatever the setting or guests, and is a no-op if the event already has a conference; `--no-meet` attaches nothing on `create` and removes a Google Meet on `update` (a third-party add-on conference is refused, not removed). The output's `meet` says what happened and why (`added (calendar auto-add setting)`, `added (--meet)`, `kept (already had Google Meet)`, `removed (--no-meet)`, `none (auto-add off)`, …), and a `conference` block gives the join link, as `get` does. No new permission is needed.
 
 Every time is shown with your local offset, whatever zone the calendar or event was set in; a differing zone is noted (`set in <zone>`) rather than applied. Join links for Teams, Zoom, and Webex meetings organized outside Google are often only in the description — gws-axi pulls them from there and says when it did (`conference_source`).
 
