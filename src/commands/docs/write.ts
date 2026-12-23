@@ -82,6 +82,9 @@ markdown:
                                 and width); \\^ and \\| are literal
     two rows above | --- |      two header rows
   Two rules in a row (---, a blank line, ---) are a page break; one is a rule.
+  A code block is shaded monospace lines with no gap between them, not Docs'
+  native code block (the API can't make one), so its language is dropped;
+  \`drive upload --convert\` makes a new Doc with native, language-tagged blocks.
 notes:
   Replaces the content of ONE tab; every other tab is untouched. What cannot be
   represented is written as text and reported under lossy[]. Checked tasks are
@@ -718,6 +721,8 @@ function render(
       `The Doc was written; ${top.count} ${top.construct}${top.count === 1 ? "" : "s"} ${top.handling} (see lossy[] above)`,
     );
   }
+  const code = codeBlockHelp(lossy, account);
+  if (code) help.push(code);
   const tables = tableHelp(phase1.tables);
   if (tables) help.push(tables);
   const fitNote = fitFontHelp(phase1.tables, (tab as TabTarget).bodyFontFamily);
@@ -738,6 +743,15 @@ function render(
  * how to set them. Nothing when no table was written, or every table had a
  * hint (specs/commands/docs-write.md § help[]).
  */
+/**
+ * When a code block's language was dropped: what was written instead, and the
+ * route to a native block (specs/commands/docs-write.md § help[]).
+ */
+export function codeBlockHelp(lossy: Lossy[], account: string): string | undefined {
+  if (!lossy.some((l) => l.construct === "code_language")) return undefined;
+  return `Code blocks are written as shaded monospace lines, not Docs' native code block, which the Docs API can't create; for native blocks with their language in a whole new Doc, use \`gws-axi drive upload <file.md> --convert --account ${account}\` (Google's importer)`;
+}
+
 export function tableHelp(tables: Array<{ cols?: ColSpec[] }>): string | undefined {
   const unhinted = tables.filter((t) => !t.cols).length;
   if (!unhinted) return undefined;

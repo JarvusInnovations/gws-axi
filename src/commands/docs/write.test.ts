@@ -140,3 +140,22 @@ describe("docs write table help line", () => {
     expect(tableHelp([{}, { cols: [0.5, 0.5] }, {}])).toMatch(/^2 tables were written/);
   });
 });
+
+describe("docs write code-block help line", () => {
+  it("appears only when a code block's language was dropped, and points at drive upload --convert", async () => {
+    const { codeBlockHelp } = await import("./write.js");
+    expect(codeBlockHelp([], "a@example.com")).toBeUndefined();
+    expect(
+      codeBlockHelp(
+        [{ construct: "checked_task", count: 1, handling: "written unchecked" }],
+        "a@example.com",
+      ),
+    ).toBeUndefined();
+    const line = codeBlockHelp(
+      [{ construct: "code_language", count: 2, handling: "dropped" }],
+      "a@example.com",
+    );
+    expect(line).toContain("not Docs' native code block");
+    expect(line).toContain("`gws-axi drive upload <file.md> --convert --account a@example.com`");
+  });
+});

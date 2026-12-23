@@ -7,6 +7,7 @@ import {
   columnWidths,
   fitWidth,
   parseMarkdown,
+  phase1Requests,
 } from "./md-to-doc.js";
 
 type Element = docs_v1.Schema$StructuralElement;
@@ -429,5 +430,104 @@ describe("docs read markdown renderer: page breaks", () => {
     expect(
       parseMarkdown(md).blocks.map((b) => (b.kind === "paragraph" && b.pageBreak ? "break" : "x")),
     ).toEqual(["x", "break", "x"]);
+  });
+});
+
+describe("docs read markdown renderer: code blocks (markdown-to-doc § Code blocks)", () => {
+  const shade = { shading: { backgroundColor: { color: { rgbColor: { red: 0.95 } } } } };
+  const tight = { ...shade, spaceAbove: { unit: "PT" }, spaceBelow: { unit: "PT" } };
+  /** A code line as the writer leaves it: shaded, and tight unless it ends the block. */
+  const code = (text: string, last = false): Element =>
+    para([[`${text}\n`, mono]], last ? { ...shade, spaceAbove: { unit: "PT" } } : tight);
+
+  it("reads a shaded block back as one fence, blank lines and edge blanks included", () => {
+    expect(
+      render([
+        para(["intro\n"]),
+        code(""),
+        code("a"),
+        code(""),
+        code(""),
+        code("b"),
+        code("", true),
+      ]),
+    ).toBe("intro\n\n```\n\na\n\n\nb\n\n```");
+  });
+
+  it("reads an older, unshaded block's interior blank line inside its fence", () => {
+    expect(
+      render([
+        para([["a\n", mono]]),
+        para([["\n", mono]]),
+        para([["b\n", mono]]),
+        para([["\n", mono]]),
+        para(["after\n"]),
+      ]),
+    ).toBe("```\na\n\nb\n```\n\nafter");
+  });
+
+  it("splits two adjacent shaded blocks where the first one's last line is spaced", () => {
+    expect(render([code("a"), code("b", true), code("c"), code("d", true)])).toBe(
+      "```\na\nb\n```\n\n```\nc\nd\n```",
+    );
+  });
+
+  it("never reads shading or zero spacing alone as code", () => {
+    expect(render([para(["note\n"], shade), para(["tight\n"], tight), para(["\n"], shade)])).toBe(
+      "note\n\ntight",
+    );
+  });
+
+  it("keeps a fence between list items and paragraphs on its own lines", () => {
+    expect(render([para(["item\n"], {}, { listId: "l" }), code("x", true)])).toBe(
+      "- item\n\n```\nx\n```",
+    );
+  });
+
+  /**
+   * A Doc as the writer's phase-1 requests leave it, for paragraphs only: the
+   * inserted text split into paragraphs, each whole-paragraph style applied.
+   */
+  function simulate(markdown: string): Element[] {
+    const { requests } = phase1Requests(parseMarkdown(markdown).blocks, {
+      tabId: "t",
+      base: 1,
+      emptyTab: true,
+      atTop: true,
+    });
+    const text = requests[0].insertText!.text!;
+    let at = 1;
+    return text.split("\n").map((line) => {
+      const start = at;
+      at += line.length + 1;
+      const hits = (r: docs_v1.Schema$Range | undefined) =>
+        (r?.startIndex ?? 0) <= start && (r?.endIndex ?? 0) > start;
+      const style: docs_v1.Schema$ParagraphStyle = { namedStyleType: "NORMAL_TEXT" };
+      let textStyle: docs_v1.Schema$TextStyle = {};
+      for (const r of requests.slice(1)) {
+        const u = r.updateParagraphStyle;
+        if (u && hits(u.range) && u.paragraphStyle?.namedStyleType === undefined) {
+          Object.assign(style, u.paragraphStyle);
+        }
+        const t = r.updateTextStyle;
+        if (t && hits(t.range) && t.fields === "weightedFontFamily") textStyle = t.textStyle!;
+      }
+      return {
+        paragraph: {
+          elements: [{ textRun: { content: `${line}\n`, textStyle } }],
+          paragraphStyle: style,
+        },
+      };
+    });
+  }
+
+  it("round-trips fences with blank lines, adjacent fences and the text around them", () => {
+    const md = "intro\n\n```\na\n\n\n  b\n\n```\n\n```\nc\n```\n\nafter";
+    expect(render(simulate(md))).toBe(md);
+  });
+
+  it("round-trips a block that opens and one that closes the tab", () => {
+    const md = "```\nfirst\n```\n\nmiddle\n\n```\nlast\n```";
+    expect(render(simulate(md))).toBe(md);
   });
 });

@@ -28,6 +28,11 @@ type Request = docs_v1.Schema$Request;
 export const MONO_FONT = "Roboto Mono";
 /** The indents Google's own importer gives a blockquote — its exporter turns exactly these back into `>`. */
 export const QUOTE_INDENT_PT = 30;
+/**
+ * A code block's paragraph shading: #F3F3F3, "light gray 3" in the Docs
+ * editor's own picker (specs/behaviors/markdown-to-doc.md § Code blocks).
+ */
+export const CODE_BLOCK_SHADING = { red: 243 / 255, green: 243 / 255, blue: 243 / 255 };
 /** Docs allows nesting levels 0–8. */
 export const MAX_NESTING = 8;
 
@@ -61,6 +66,11 @@ export interface ParagraphBlock {
   heading?: string;
   quote?: boolean;
   code?: boolean;
+  /**
+   * The code block this line belongs to (one per fence), when it is styled as
+   * a block: shaded, no gap between lines. Unset inside a list item.
+   */
+  codeBlock?: number;
   /** An empty paragraph with a bottom border, standing in for `---`. */
   rule?: boolean;
   /** Two or more rules in a row: an empty paragraph that becomes a page break (§ Page breaks). */
@@ -227,6 +237,8 @@ function checkImageUri(uri: string): void {
 interface ParseCtx {
   lossy: LossyLedger;
   definitions: string[];
+  /** The next code block's id. */
+  codeBlocks?: number;
 }
 
 function inlineLength(inline: Inline): number {
@@ -436,11 +448,16 @@ function parseBlocks(
       case "code": {
         const c = token as Tokens.Code;
         if (c.lang) ctx.lossy.add("code_language");
-        const text = c.escaped ? unescapeHtml(c.text) : c.text;
+        let text = c.escaped ? unescapeHtml(c.text) : c.text;
+        // An indented block keeps the newline that ends it; a fence's text doesn't.
+        if (c.codeBlockStyle === "indented") text = text.replace(/\n+$/, "");
+        // Inside a list item the lines stay list items, unstyled as a block (§ Code blocks).
+        const codeBlock = bctx.list ? undefined : (ctx.codeBlocks = (ctx.codeBlocks ?? 0) + 1);
         for (const line of text.split("\n")) {
           out.push(
             plainParagraph(textInline(line), {
               code: true,
+              codeBlock,
               quote: bctx.quote || undefined,
               list: bctx.list,
             }),
@@ -713,7 +730,7 @@ function runStyleRequests(
 const RESET_TEXT_FIELDS =
   "bold,italic,strikethrough,underline,link,weightedFontFamily,foregroundColor,backgroundColor,fontSize,baselineOffset,smallCaps";
 const RESET_PARAGRAPH_FIELDS =
-  "namedStyleType,indentStart,indentFirstLine,indentEnd,borderBottom,borderTop,borderLeft,borderRight,spaceAbove,spaceBelow,alignment";
+  "namedStyleType,indentStart,indentFirstLine,indentEnd,borderBottom,borderTop,borderLeft,borderRight,spaceAbove,spaceBelow,alignment,shading,lineSpacing";
 
 /**
  * Phase 1: the body text and every style that can be addressed from the text
@@ -813,6 +830,9 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
         fields.push("spaceAbove");
       }
     } else if (
+      // Inside a code block every line after the first sits flush on the one above.
+      (p.block.codeBlock !== undefined &&
+        paragraphs[i - 1]?.block.codeBlock === p.block.codeBlock) ||
       (i === 0 && placement.atTop) ||
       // The first paragraph of a page, and a heading directly under a heading,
       // start flush: the editor shows space-above at a page's top, and a
@@ -822,6 +842,18 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
     ) {
       style.spaceAbove = { magnitude: 0, unit: "PT" };
       fields.push("spaceAbove");
+    }
+    // A code block: shaded, single-spaced, and no space below any line but the
+    // last, which keeps its named style's so the block is set off like one
+    // paragraph (specs/behaviors/markdown-to-doc.md § Code blocks).
+    if (p.block.codeBlock !== undefined) {
+      style.shading = { backgroundColor: { color: { rgbColor: CODE_BLOCK_SHADING } } };
+      style.lineSpacing = 100;
+      fields.push("shading", "lineSpacing");
+      if (paragraphs[i + 1]?.block.codeBlock === p.block.codeBlock) {
+        style.spaceBelow = { magnitude: 0, unit: "PT" };
+        fields.push("spaceBelow");
+      }
     }
     if (fields.length) {
       requests.push({
@@ -887,6 +919,10 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
     // others sit between tables, where the stray can only be shrunk — and a
     // merge there would put the next insert on a table's own start index.
     const firstOfGroup = !tableAt.some((other, j) => j < i && other === at);
+    const merges = at > 1 && firstOfGroup;
+    // The merge leaves the paragraph above ending in the stray's newline, in
+    // the following paragraph's font; a code line's newline goes back to mono.
+    const above = paragraphs.find((p) => p.start + p.length + 1 === at);
     shifts.push({
       at,
       order: order++,
@@ -906,7 +942,18 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
           },
         },
         { deleteParagraphBullets: { range: { startIndex: at, endIndex: at + 1, tabId } } },
-        ...(at > 1 && firstOfGroup ? [strayDelete(at, tabId)] : strayShrink(at, tabId)),
+        ...(merges ? [strayDelete(at, tabId)] : strayShrink(at, tabId)),
+        ...(merges && above?.block.code
+          ? [
+              {
+                updateTextStyle: {
+                  range: { startIndex: at - 1, endIndex: at, tabId },
+                  textStyle: { weightedFontFamily: { fontFamily: MONO_FONT } },
+                  fields: "weightedFontFamily",
+                },
+              },
+            ]
+          : []),
       ],
     });
   });
@@ -1124,7 +1171,8 @@ export function cellFillRequests(
     updateParagraphStyle: {
       range,
       paragraphStyle: { namedStyleType: "NORMAL_TEXT" },
-      fields: "namedStyleType,indentStart,indentFirstLine,indentEnd,borderBottom",
+      fields:
+        "namedStyleType,indentStart,indentFirstLine,indentEnd,borderBottom,shading,lineSpacing",
     },
   });
   if (!text) return requests;

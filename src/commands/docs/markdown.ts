@@ -45,21 +45,33 @@ export function renderBodyAsMarkdown(
     return { markdown: "", image_count: 0, task_count: 0 };
   }
   const parts: string[] = [];
+  // Fences are kept out of the blank-line collapse below: their lines are
+  // emitted exactly. Each is a placeholder until the end.
+  const fences: string[] = [];
+  const blockOf = codeBlocks(body.content);
   // Consecutive code-line paragraphs form one fenced block.
   let codeLines: string[] | undefined;
   const closeCode = () => {
-    if (codeLines) parts.push(`\`\`\`\n${codeLines.join("\n")}\n\`\`\`\n\n`);
+    if (codeLines) {
+      fences.push(`\`\`\`\n${codeLines.join("\n")}\n\`\`\``);
+      parts.push(`\n${FENCE_MARK}${fences.length - 1}${FENCE_MARK}\n\n`);
+    }
     codeLines = undefined;
   };
   let inList = false;
   let listId = "";
+  let lastBlock: number | undefined;
   for (const [i, element] of body.content.entries()) {
     // Every body opens with a section break; it is structure, not content.
     if (i === 0 && element.sectionBreak) continue;
-    if (element.paragraph && isCodeLine(element.paragraph)) {
+    const block = blockOf.get(i);
+    if (block !== undefined && element.paragraph) {
+      if (block !== lastBlock) closeCode();
+      lastBlock = block;
       (codeLines ??= []).push(codeLineText(element.paragraph));
       continue;
     }
+    lastBlock = undefined;
     closeCode();
     // An empty paragraph directly above a table is the API's insertion
     // artifact (or the shrunk one a tab-opening table keeps), not content.
@@ -95,7 +107,8 @@ export function renderBodyAsMarkdown(
     markdown: parts
       .join("")
       .replace(/\n{3,}/g, "\n\n")
-      .trim(),
+      .trim()
+      .replace(FENCE_REF, (_, n: string) => fences[Number(n)]),
     image_count: ctx.imageCount,
     task_count: ctx.taskCount,
   };
@@ -129,6 +142,73 @@ function isCodeLine(para: Paragraph): boolean {
   const visible = runs.filter((r) => (r.content ?? "").trim().length > 0);
   return visible.length > 0 && visible.every(isMono);
 }
+
+/**
+ * A blank code line: no visible text, and every run — the newline included —
+ * monospace. The writer styles a blank line inside a block this way.
+ */
+function isBlankCodeLine(para: Paragraph): boolean {
+  if (para.bullet || headingLevelFor(para.paragraphStyle?.namedStyleType ?? "") > 0) return false;
+  const elements = para.elements ?? [];
+  if (elements.length === 0 || elements.some((e) => !e.textRun)) return false;
+  const runs = elements.map((e) => e.textRun!);
+  return runs.every((r) => !(r.content ?? "").trim()) && runs.every(isMono);
+}
+
+function isShaded(para: Paragraph): boolean {
+  return !!para.paragraphStyle?.shading?.backgroundColor?.color?.rgbColor;
+}
+
+/** A dimension set to an explicit 0pt (proto3 JSON omits a zero magnitude). */
+function isExplicitZero(d: docs_v1.Schema$Dimension | undefined): boolean {
+  return !!d && !((d.magnitude ?? 0) > 0);
+}
+
+/**
+ * Which body elements belong to which fenced block (specs/behaviors/markdown-to-doc.md
+ * § Code blocks): a run of code lines and blank code lines, less any unshaded
+ * blanks at its edges, split after a shaded line whose space below is not an
+ * explicit 0pt — the last line of a block the writer wrote.
+ */
+function codeBlocks(content: StructuralElement[]): Map<number, number> {
+  const out = new Map<number, number>();
+  let block = 0;
+  for (let i = 0; i < content.length; ) {
+    const kind = (k: number) => {
+      const p = content[k]?.paragraph;
+      if (!p) return undefined;
+      if (isCodeLine(p)) return "code";
+      return isBlankCodeLine(p) ? "blank" : undefined;
+    };
+    if (!kind(i)) {
+      i++;
+      continue;
+    }
+    let end = i;
+    while (kind(end + 1)) end++;
+    // Unshaded blanks at the edges are ordinary empty paragraphs.
+    let first = i;
+    let last = end;
+    const edgeBlank = (k: number) => kind(k) === "blank" && !isShaded(content[k].paragraph!);
+    while (first <= last && edgeBlank(first)) first++;
+    while (last >= first && edgeBlank(last)) last--;
+    // A run of unshaded blanks only is not code.
+    if (first <= last) {
+      block++;
+      for (let k = first; k <= last; k++) {
+        out.set(k, block);
+        const p = content[k].paragraph!;
+        if (k < last && isShaded(p) && !isExplicitZero(p.paragraphStyle?.spaceBelow)) block++;
+      }
+    }
+    i = end + 1;
+  }
+  return out;
+}
+
+/** Stands in for a fence until the blank-line collapse is done: a noncharacter, never in text. */
+const FENCE_MARK = "\uFDD0";
+const FENCE_REF = /\uFDD0(\d+)\uFDD0/g;
 
 function codeLineText(para: Paragraph): string {
   return (para.elements ?? [])
