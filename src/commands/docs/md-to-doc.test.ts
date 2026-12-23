@@ -931,6 +931,21 @@ describe("markdown-to-doc: code blocks (specs/behaviors/markdown-to-doc.md § Co
     expect(parsed.lossy).toEqual([]);
   });
 
+  it("appends a block below existing content with the same styling, base-relative", () => {
+    const { requests } = run("```\na\nb\n```", {
+      tabId: TAB,
+      base: 10,
+      emptyTab: false,
+      atTop: false,
+    });
+    expect(requests[0].insertText).toEqual({ location: { index: 9, tabId: TAB }, text: "\na\nb" });
+    expect(lines(requests).map((l) => [l.above, l.below])).toEqual([
+      [undefined, 0],
+      [0, undefined],
+    ]);
+    expect(paragraphStyles(requests).map((s) => s.range?.startIndex)).toEqual([10, 12]);
+  });
+
   it("shades a block inside a quote on top of the quote's indents", () => {
     const { requests } = run("> ```\n> a\n> ```");
     const [line] = paragraphStyles(requests);
