@@ -3,6 +3,18 @@ import { AxiError } from "axi-sdk-js";
 import { resolveAccount, withAccountSource } from "../google/account.js";
 import { notImplemented, renderAlternatives, withInstead } from "./stub-signposts.js";
 import { docsCommentsCommand, COMMENTS_HELP } from "./docs/comments.js";
+import {
+  COMMENT_REPLY_FLAGS,
+  COMMENT_RESOLVE_FLAGS,
+  COMMENT_WRITE_LABELS,
+  commentAddCommand,
+  commentAddFlags,
+  commentAddHelp,
+  commentReplyCommand,
+  commentReplyHelp,
+  commentResolveCommand,
+  commentResolveHelp,
+} from "./docs/comment-write.js";
 import { docsDiffCommand, DIFF_HELP } from "./docs/diff.js";
 import { docsDownloadCommand, DOWNLOAD_HELP } from "./docs/download.js";
 import { docsFindCommand, FIND_HELP } from "./docs/find.js";
@@ -76,16 +88,6 @@ status: planned for v1 writes — not yet implemented
 const INSERT_TABLE_HELP = `usage: gws-axi docs insert-table <documentId> --at <index> --rows <n> --cols <n> [flags]
 status: planned for v1 writes — not yet implemented
 `;
-const COMMENT_ADD_HELP = `usage: gws-axi docs comment-add <documentId> --anchor <text> --body <text> [flags]
-status: planned for v1 writes — not yet implemented
-`;
-const COMMENT_REPLY_HELP = `usage: gws-axi docs comment-reply <documentId> --comment <id> --body <text> [flags]
-status: planned for v1 writes — not yet implemented
-`;
-const COMMENT_RESOLVE_HELP = `usage: gws-axi docs comment-resolve <documentId> --comment <id> [flags]
-status: planned for v1 writes — not yet implemented
-`;
-
 export const SUBCOMMANDS: DocsSubcommand[] = [
   {
     name: "read",
@@ -170,11 +172,29 @@ export const SUBCOMMANDS: DocsSubcommand[] = [
     help: EDIT_CELL_HELP,
     handler: docsEditCellCommand,
   },
-  // Comment writes need the Drive comments API, which no shipped command
-  // touches — the round trip below rewrites body content only.
-  { name: "comment-add", mutation: true, help: COMMENT_ADD_HELP },
-  { name: "comment-reply", mutation: true, help: COMMENT_REPLY_HELP },
-  { name: "comment-resolve", mutation: true, help: COMMENT_RESOLVE_HELP },
+  // Comment writes (specs/commands/docs-comments-write.md); `sheets` and
+  // `slides` alias the same handlers.
+  {
+    name: "comment-add",
+    mutation: true,
+    flags: commentAddFlags("docs"),
+    help: commentAddHelp("docs"),
+    handler: commentAddCommand({ service: "docs", labels: COMMENT_WRITE_LABELS.docs }),
+  },
+  {
+    name: "comment-reply",
+    mutation: true,
+    flags: COMMENT_REPLY_FLAGS,
+    help: commentReplyHelp("docs"),
+    handler: commentReplyCommand({ service: "docs", labels: COMMENT_WRITE_LABELS.docs }),
+  },
+  {
+    name: "comment-resolve",
+    mutation: true,
+    flags: COMMENT_RESOLVE_FLAGS,
+    help: commentResolveHelp("docs"),
+    handler: commentResolveCommand({ service: "docs", labels: COMMENT_WRITE_LABELS.docs }),
+  },
 ];
 
 const SUB_BY_NAME: Record<string, DocsSubcommand> = Object.fromEntries(
@@ -217,6 +237,8 @@ ${renderAlternatives(SUBCOMMANDS)}subcommand help:
   gws-axi docs read --help        for documentId + tab handling
   gws-axi docs find --help        for text-match search
   gws-axi docs comments --help    for review comments + replies
+  gws-axi docs comment-add --help  for starting a thread, anchored to text (comment-reply,
+                                  comment-resolve to answer and close one)
   gws-axi docs download --help    for native-file export / raw download
   gws-axi docs diff --help        for comparing two revisions
   gws-axi docs write --help       for writing Markdown to one tab (create, append too)
@@ -228,6 +250,7 @@ examples:
   gws-axi docs read 1BxAbc... --tab t.0 --full
   gws-axi docs find 1BxAbc... --query "sprint goal"
   gws-axi docs comments 1BxAbc...
+  gws-axi docs comment-reply 1BxAbc... AAAB... "Fixed in v3" --account you@example.com
   gws-axi docs download 1BxAbc... --out ./spec.docx
   gws-axi docs diff 1BxAbc... 841 865
   gws-axi docs write 1BxAbc... ./notes.md --tab t.0 --account you@example.com
