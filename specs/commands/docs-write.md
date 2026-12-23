@@ -126,6 +126,10 @@ move shows the order it produced*).
 - When `--new-tab` was used: a note that re-running adds another tab, the `--tab <id>` form
   to write to this one, and `docs tabs update <id> <tab>` for moving, renaming or marking it.
 - When `lossy` is non-empty: a line naming the heaviest loss and that the Doc was still written.
+- When a code block's language was dropped (`code_language`): one line saying code blocks are
+  written as shaded monospace lines, not Docs' native code block, and that `drive upload
+  --convert` (Google's importer) makes a native block with the language when a whole new Doc
+  is acceptable ([markdown-to-doc § Code blocks](../behaviors/markdown-to-doc.md#code-blocks)).
 - When a table was written **without** a `<!-- cols: … -->` hint: one line saying it got equal
   column widths and showing the hint, plus the `<br>` / `- item` cell forms. This is the
   surface where an agent learns the table extensions from the tool itself
