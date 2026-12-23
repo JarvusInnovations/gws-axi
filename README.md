@@ -368,6 +368,7 @@ gws-axi docs append <documentId> --content "## Update" --tab t.0 --account you@e
 What the converter handles:
 
 - **Text:** headings, emphasis, code, links, lists, tasks, quotes, images by URL, footnotes.
+- **Code blocks:** each line is a monospace paragraph, shaded light gray, with no gap between lines, so the block reads as one unit; blank lines are kept. It is not Docs' native code block, which the API can't create, so the language is dropped and listed under `lossy[]`. For native blocks with their language, `drive upload --convert` builds a new Doc with Google's importer.
 - **Rules and page breaks:** `---` is a rule; two in a row (blank lines between) are a page break.
 - **Tables:** `<br>` and `- item` lines inside cells; merged cells in the [`marked-extended-tables`](https://github.com/calculuschild/marked-extended-tables) syntax (`| wide |||` spans columns, `| ^|` continues the cell above, several header rows); and column widths from a hint on the line above the table — `<!-- cols: 1 3 -->`, `<!-- cols: 25% 75% -->`, or `<!-- cols: fit 1 -->` to size a column to its content. `docs read` writes these hints back.
 - **Frontmatter:** a leading YAML block is metadata, not content. It is stripped and reported by default; `--frontmatter keep` writes it as text, `--frontmatter table` as a label/value table at the top. `drive upload --convert` strips it too.
@@ -579,7 +580,7 @@ Conversations are addressed by id (from `chat spaces`) or by `--with <email>` �
 - **Gmail `send`**: intentionally unsupported — gws-axi drafts mail but leaves sending to a human in the Gmail UI. See [Gmail](#gmail).
 - **Docs writes**: `create` / `write` / `append` (Markdown into one tab), `replace-text`, `edit-cell` and `tabs` management are shipped; positional edits (`insert-text`, `delete-range`, `style-*`, `insert-table`) and comment writes are scaffolded as `NOT_IMPLEMENTED`.
 - **Docs API gaps** — Docs has these, and Google's own importer (`drive upload --convert`) produces them, but the Docs API can't write them, so the Markdown writers can't either. Each write lists what it dropped under `lossy[]`; each gap is tracked until Google adds it ([`upstream-blocked`](https://github.com/JarvusInnovations/gws-axi/labels/upstream-blocked)):
-  - native code blocks and their language — written as monospace lines ([#83](https://github.com/JarvusInnovations/gws-axi/issues/83))
+  - native code blocks and their language — written as shaded monospace lines with no gap between them ([#83](https://github.com/JarvusInnovations/gws-axi/issues/83))
   - checked tasks — written unchecked, and `docs read` can't see the state either ([#84](https://github.com/JarvusInnovations/gws-axi/issues/84))
   - image alt text ([#85](https://github.com/JarvusInnovations/gws-axi/issues/85))
   - a native horizontal rule — written as a bordered empty paragraph ([#86](https://github.com/JarvusInnovations/gws-axi/issues/86))
