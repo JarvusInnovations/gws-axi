@@ -513,6 +513,16 @@ export function nonGridLine(
   return `${parts.join(" and ")} not listed here; run \`gws-axi sheets tabs ${spreadsheetId}\` for every sheet`;
 }
 
+/** The help line naming `sheets charts` when the tab being read has charts. */
+export function tabChartsLine(
+  charts: number,
+  spreadsheetId: string,
+  tabTitle: string,
+): string | undefined {
+  if (charts <= 0) return undefined;
+  return `${charts} chart(s) on this tab; run \`gws-axi sheets charts ${spreadsheetId} --tab ${shellArg(tabTitle)}\` to see what they plot`;
+}
+
 export async function sheetsReadCommand(account: string, args: string[]): Promise<string> {
   const flags = parseFlags(args);
   const api = await sheetsClient(account);
@@ -522,7 +532,7 @@ export async function sheetsReadCommand(account: string, args: string[]): Promis
     const res = await api.spreadsheets.get({
       spreadsheetId: flags.spreadsheetId,
       fields:
-        "spreadsheetId,properties.title,sheets(properties(sheetId,title,index,sheetType,gridProperties(rowCount,columnCount,frozenRowCount)))",
+        "spreadsheetId,properties.title,sheets(properties(sheetId,title,index,sheetType,gridProperties(rowCount,columnCount,frozenRowCount)),charts(chartId))",
     });
     meta = res.data;
   } catch (err) {
@@ -581,6 +591,15 @@ export async function sheetsReadCommand(account: string, args: string[]): Promis
   } else if (gridSheets.length === 1) {
     target = gridSheets[0];
   }
+
+  const chartsLine = target
+    ? tabChartsLine(
+        (meta.sheets ?? []).find((s) => (s.properties?.sheetId ?? 0) === target.gid)?.charts
+          ?.length ?? 0,
+        flags.spreadsheetId,
+        target.title,
+      )
+    : undefined;
 
   // --- assemble output ---
   const blocks: string[] = [];
@@ -670,6 +689,7 @@ export async function sheetsReadCommand(account: string, args: string[]): Promis
     suggestions.push(
       `Run \`gws-axi drive revisions ${flags.spreadsheetId}\` to see this spreadsheet's version history`,
     );
+    if (chartsLine) suggestions.push(chartsLine);
     if (chartLine) suggestions.push(chartLine);
     blocks.push(renderHelp(suggestions));
     return joinBlocks(...blocks);
@@ -799,6 +819,7 @@ export async function sheetsReadCommand(account: string, args: string[]): Promis
       `formulas and errors count the fetched window only; run with --full to scan the whole tab`,
     );
   }
+  if (chartsLine) suggestions.push(chartsLine);
   if (chartLine) suggestions.push(chartLine);
   suggestions.push(
     `Run \`gws-axi sheets comments ${flags.spreadsheetId}\` for review comments, or \`gws-axi drive revisions ${flags.spreadsheetId}\` / \`gws-axi drive activity ${flags.spreadsheetId}\` for version history`,
