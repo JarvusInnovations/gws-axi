@@ -44,7 +44,7 @@ Hyperlinks on text runs are resolved and rendered **inline as markdown**, not dr
 - **Skipped slides** (#64) — a slide hidden in presentation mode (`slideProperties.isSkipped`) is still a slide in the deck, so every read keeps it and marks it: `skipped` is `✓` in `get`'s table, `skipped: true` in `page`'s `slide{}`, and `summarize` appends `_(skipped in presentation mode)_` to its heading. `get` and `summarize` add `skipped_count` to `presentation{}` when any slide is skipped. Writing the flag is [slides-skip.md](slides-skip.md).
 - **`page`** — `slide{index,page_id,title,image_count?,table_count?,has_video?,links_resolved?,skipped?}` + `body` + (when present) `speaker_notes`. Body joins every shape's/table's text in document order (with links inline).
 - **`summarize`** — `presentation{id,title,slide_count,skipped_count?,links_resolved?}` then a `content` markdown block (`## N. Title` per slide, body + `**Speaker notes:**` + `_visuals: …_`) or a `saved` path with `--out`. Truncated at 8000 chars unless `--full`/`--out` (same pattern as `docs read`).
-- **`comments`** — `comments[N]{id,author,created,resolved,quoted_content,body,reply_count}` + `replies[N]{…}`. Empty → canonical scalar. Header labels the resource `presentation`.
+- **`comments`** — `comments[N]{id,author,created,resolved,quoted_content,body,reply_count}` + `replies[N]{…}`. Empty → canonical scalar. Header labels the resource `presentation`. A reply that only resolved or reopened the thread shows `(resolved)` / `(reopened)` as its body (one with text is prefixed so). The write side — `slides comment-add` (file-level only) / `comment-reply` / `comment-resolve` — is [docs-comments-write.md](docs-comments-write.md).
 
 ## Errors
 

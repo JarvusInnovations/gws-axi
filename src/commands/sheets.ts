@@ -4,6 +4,18 @@ import { resolveAccount, withAccountSource } from "../google/account.js";
 import { sheetsClient } from "../google/client.js";
 import { docsCommentsCommand } from "./docs/comments.js";
 import {
+  COMMENT_REPLY_FLAGS,
+  COMMENT_RESOLVE_FLAGS,
+  COMMENT_WRITE_LABELS,
+  commentAddCommand,
+  commentAddFlags,
+  commentAddHelp,
+  commentReplyCommand,
+  commentReplyHelp,
+  commentResolveCommand,
+  commentResolveHelp,
+} from "./docs/comment-write.js";
+import {
   TAB_REQUIRED_CONTEXT,
   type TabRequiredContext,
   fetchRow1,
@@ -71,7 +83,8 @@ notes:
   Sheets comments are Drive comments (file-type-agnostic); this is the same
   data as \`gws-axi docs comments\`. Cell *notes* are distinct — those come
   back in the notes[] block of \`gws-axi sheets read\` and are set with
-  \`gws-axi sheets note\`.
+  \`gws-axi sheets note\`. Answer a thread with \`gws-axi sheets comment-reply\`,
+  close it with \`comment-resolve\`, start one with \`comment-add\`.
 `;
 
 interface SheetsSubcommand {
@@ -105,6 +118,28 @@ export const SUBCOMMANDS: SheetsSubcommand[] = [
     flags: { value: ["--limit"], boolean: ["--include-resolved", "--full"] },
     help: COMMENTS_HELP,
     handler: sheetsCommentsCommand,
+  },
+  // Comment writes, aliasing the `docs` handlers (specs/commands/docs-comments-write.md).
+  {
+    name: "comment-add",
+    mutation: true,
+    flags: commentAddFlags("sheets"),
+    help: commentAddHelp("sheets"),
+    handler: commentAddCommand({ service: "sheets", labels: COMMENT_WRITE_LABELS.sheets }),
+  },
+  {
+    name: "comment-reply",
+    mutation: true,
+    flags: COMMENT_REPLY_FLAGS,
+    help: commentReplyHelp("sheets"),
+    handler: commentReplyCommand({ service: "sheets", labels: COMMENT_WRITE_LABELS.sheets }),
+  },
+  {
+    name: "comment-resolve",
+    mutation: true,
+    flags: COMMENT_RESOLVE_FLAGS,
+    help: commentResolveHelp("sheets"),
+    handler: commentResolveCommand({ service: "sheets", labels: COMMENT_WRITE_LABELS.sheets }),
   },
   { name: "cell", mutation: false, flags: CELL_FLAGS, help: CELL_HELP, handler: sheetsCellCommand },
   {
@@ -243,6 +278,8 @@ ${renderAlternatives(SUBCOMMANDS)}subcommand help:
   gws-axi sheets insert-rows --help  for making room mid-tab (and insert-cols,
                                    delete-rows, delete-cols to take rows out)
   gws-axi sheets comments --help   for review comments (Drive comments)
+  gws-axi sheets comment-add --help  for a new file-level comment (comment-reply,
+                                   comment-resolve to answer and close a thread)
   gws-axi sheets note --help       for setting or clearing one cell's note
   gws-axi sheets tabs --help       for listing, moving, renaming, hiding, freezing, deleting tabs
 examples:

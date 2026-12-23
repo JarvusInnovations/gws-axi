@@ -3,6 +3,18 @@ import { AxiError } from "axi-sdk-js";
 import { resolveAccount, withAccountSource } from "../google/account.js";
 import { notImplemented, renderAlternatives, withInstead } from "./stub-signposts.js";
 import { docsCommentsCommand } from "./docs/comments.js";
+import {
+  COMMENT_REPLY_FLAGS,
+  COMMENT_RESOLVE_FLAGS,
+  COMMENT_WRITE_LABELS,
+  commentAddCommand,
+  commentAddFlags,
+  commentAddHelp,
+  commentReplyCommand,
+  commentReplyHelp,
+  commentResolveCommand,
+  commentResolveHelp,
+} from "./docs/comment-write.js";
 import { GET_HELP, slidesGetCommand } from "./slides/get.js";
 import { PAGE_HELP, slidesPageCommand } from "./slides/page.js";
 import { SUMMARIZE_HELP, slidesSummarizeCommand } from "./slides/summarize.js";
@@ -26,7 +38,9 @@ output:
   table plus a \`replies[N]{comment,author,created,body}\` block.
 notes:
   Slides comments are Drive comments (file-type-agnostic); this is the same
-  data as \`gws-axi docs comments\` / \`gws-axi sheets comments\`.
+  data as \`gws-axi docs comments\` / \`gws-axi sheets comments\`. Answer a
+  thread with \`gws-axi slides comment-reply\`, close it with
+  \`comment-resolve\`, start one with \`comment-add\`.
 `;
 
 const slidesCommentsCommand = (account: string, args: string[]): Promise<string> =>
@@ -83,6 +97,28 @@ export const SUBCOMMANDS: SlidesSubcommand[] = [
     flags: { value: ["--limit"], boolean: ["--include-resolved", "--full"] },
     help: COMMENTS_HELP,
     handler: slidesCommentsCommand,
+  },
+  // Comment writes, aliasing the `docs` handlers (specs/commands/docs-comments-write.md).
+  {
+    name: "comment-add",
+    mutation: true,
+    flags: commentAddFlags("slides"),
+    help: commentAddHelp("slides"),
+    handler: commentAddCommand({ service: "slides", labels: COMMENT_WRITE_LABELS.slides }),
+  },
+  {
+    name: "comment-reply",
+    mutation: true,
+    flags: COMMENT_REPLY_FLAGS,
+    help: commentReplyHelp("slides"),
+    handler: commentReplyCommand({ service: "slides", labels: COMMENT_WRITE_LABELS.slides }),
+  },
+  {
+    name: "comment-resolve",
+    mutation: true,
+    flags: COMMENT_RESOLVE_FLAGS,
+    help: commentResolveHelp("slides"),
+    handler: commentResolveCommand({ service: "slides", labels: COMMENT_WRITE_LABELS.slides }),
   },
   { name: "skip", mutation: true, flags: "self", help: SKIP_HELP, handler: slidesSkipCommand },
   {
@@ -144,13 +180,16 @@ writes[${writes.length}]:
 notes:
   Writes require --account <email> when 2+ accounts are authenticated.
   Reads use the default account when --account is not provided.
-  skip and unskip are live (hide/show slides in presentation mode); create and
+  skip and unskip are live (hide/show slides in presentation mode), as are the
+  comment writes (comment-add, comment-reply, comment-resolve); create and
   update are scaffolded and throw NOT_IMPLEMENTED after account resolution runs.
 ${renderAlternatives(SUBCOMMANDS)}subcommand help:
   gws-axi slides get --help        for metadata + slide list
   gws-axi slides page --help       for a single slide's content
   gws-axi slides summarize --help  for the whole deck as markdown
   gws-axi slides comments --help   for review comments (Drive comments)
+  gws-axi slides comment-add --help  for a new file-level comment (comment-reply,
+                                   comment-resolve to answer and close a thread)
   gws-axi slides skip --help       for hiding slides in presentation mode (unskip too)
 examples:
   gws-axi slides get 1AbC...

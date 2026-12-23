@@ -426,7 +426,7 @@ function chooseTab(
   );
 }
 
-function isStaleRevision(err: unknown): boolean {
+export function isStaleRevision(err: unknown): boolean {
   const message = (err as { message?: string })?.message ?? "";
   return /revision id .* does not match/i.test(message);
 }

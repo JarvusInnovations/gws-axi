@@ -82,7 +82,7 @@ Built from the current result, always including the version-history funnel:
 - View full version history: `gws-axi docs revisions <documentId>`.
 - Fetch a past version's content: `gws-axi docs download <documentId> --revision <id>` (using a real id from the recent-revisions block).
 - Compare two versions: `gws-axi docs diff <documentId> <revA> <revB>`.
-- Existing suggestions retained: save/expand when truncated, image-placeholder note, higher-fidelity markdown via `docs download --as text/markdown`, `docs find`, `docs comments`.
+- Existing suggestions retained: save/expand when truncated, image-placeholder note, higher-fidelity markdown via `docs download --as text/markdown`, `docs find`, `docs comments` (its write side, `docs comment-add` / `comment-reply` / `comment-resolve`, is [docs-comments-write.md](docs-comments-write.md)).
 - The native-revision completeness caveat line (see Recent revisions).
 
 ## Errors
