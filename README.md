@@ -38,10 +38,10 @@ Read coverage is complete across all seven services; write coverage is rolling o
 | --- | --- | --- |
 | **Calendar** | ✅ events · get · calendars · search · freebusy | ✅ create · update · delete · respond |
 | **Gmail** | ✅ search · read · labels · download | ✅ triage · draft · labels · filters &nbsp;·&nbsp; ✋ `send` out of scope |
-| **Docs** | ✅ read · find · comments · download · revisions · diff · tabs | ✅ create · write · append · replace-text · edit-cell · tabs update/delete &nbsp;·&nbsp; 🚧 insert-text · delete-range · style-text · style-paragraph · insert-table · comment writes |
+| **Docs** | ✅ read · find · comments · download · revisions · diff · tabs | ✅ create · write · append · replace-text · edit-cell · tabs update/delete · comment-add · comment-reply · comment-resolve &nbsp;·&nbsp; 🚧 insert-text · delete-range · style-text · style-paragraph · insert-table |
 | **Drive** | ✅ ls · get · search · permissions · download · revisions · activity | ✅ upload · mkdir · rename · move · trash · untrash · share · unshare &nbsp;·&nbsp; 🚧 create · copy &nbsp;·&nbsp; ✋ permanent delete |
-| **Slides** | ✅ get · page · summarize · comments | ✅ skip · unskip &nbsp;·&nbsp; 🚧 create · update |
-| **Sheets** | ✅ read · query · cell · comments · tabs | ✅ update · append · clear · create · add-tab · note · tabs update · tabs delete · insert-rows / insert-cols · delete-rows / delete-cols |
+| **Slides** | ✅ get · page · summarize · comments | ✅ skip · unskip · comment-add · comment-reply · comment-resolve &nbsp;·&nbsp; 🚧 create · update |
+| **Sheets** | ✅ read · query · cell · comments · tabs | ✅ update · append · clear · create · add-tab · note · tabs update · tabs delete · insert-rows / insert-cols · delete-rows / delete-cols · comment-add · comment-reply · comment-resolve |
 | **Chat** | ✅ spaces · messages · search · members · download · wait · watch | ✅ send · react · unreact · mark-read · mark-unread |
 
 <sub>✅ shipped · 🚧 planned · ✋ out of scope by design</sub>
@@ -350,7 +350,7 @@ Draft bodies are Markdown, sent as HTML; `--plain` sends the body as literal tex
 gws-axi docs read <documentId>                    # full Doc as markdown (+ recent revisions inline)
 gws-axi docs read <documentId> --tab t.0 --out ./tab.md   # one tab, written to a file
 gws-axi docs find <documentId> --query "deadline" # search inside one Doc, tables included
-gws-axi docs comments <documentId>                # threaded comments + suggestions
+gws-axi docs comments <documentId>                # threaded comments + replies (writes: see Comments below)
 gws-axi docs revisions <documentId>               # version history (id, modified, author)
 gws-axi docs diff <documentId> <revA> [revB]      # unified diff between two revisions (revB defaults to head)
 gws-axi docs download <documentId> --as application/pdf   # native export (pdf, docx, odt, txt, html, epub, rtf)
@@ -402,6 +402,19 @@ gws-axi docs edit-cell <documentId> --row "State" --text "**Refining**" --accoun
 `docs replace-text` is the surgical alternative to rewriting a tab: a literal find/replace scoped to one tab, keeping every style around it (a bold cell stays bold). It counts matches first — more than one is refused unless `--all`, none is `action: no_match` — and lists each occurrence as it read before the change. `--ignore-case` relaxes the match; `--replace ""` deletes.
 
 `docs edit-cell` replaces one table cell, found by the label in its row's first cell (or `#n` for a row number), with `--table n` / `--col n` to pick others. The cell gets the same Markdown handling as a new table's cells; column widths and every other cell are left alone. The response shows the cell's previous content, so the undo is one command.
+
+#### Comments
+
+```bash
+gws-axi docs comment-add <documentId> "Is this still true?" --quote "launch in Q3" --account you@example.com   # anchored to that text
+gws-axi docs comment-add <documentId> "Reviewed, looks good" --account you@example.com                        # file-level comment
+gws-axi docs comment-reply <documentId> <commentId> "Fixed in v3" --account you@example.com
+gws-axi docs comment-resolve <documentId> <commentId> --message "Done" --account you@example.com             # --reopen to reopen
+```
+
+`comment-add --quote` anchors the comment to that exact text, the way the editor does. The quote must match once (case-sensitive, within one paragraph; every tab is searched unless `--tab`); no match or several is an error that writes nothing and lists the candidates, and `--occurrence n` picks one. Without `--quote` the comment is file-level, attached to no text, and the output says so (`anchored: no`). `sheets` and `slides` have the same three verbs, but their `comment-add` is always file-level: Google's APIs can't anchor a comment to a cell or a slide.
+
+Each write reads the thread first, because every comment emails the people on it. Posting the same comment or reply twice is `action: unchanged` unless `--allow-duplicate`, and resolving a resolved thread changes nothing. A reply to a resolved thread would reopen it, so it needs `--reopen`. Text is sent as written. `+name@example.com` or `@name@example.com` in it is a mention and notifies that person; a bare address is not a mention. Every response shows the thread as `docs comments` prints it.
 
 ### Drive
 
@@ -583,7 +596,7 @@ Conversations are addressed by id (from `chat spaces`) or by `--with <email>` �
 ## Known issues & roadmap
 
 - **Gmail `send`**: intentionally unsupported — gws-axi drafts mail but leaves sending to a human in the Gmail UI. See [Gmail](#gmail).
-- **Docs writes**: `create` / `write` / `append` (Markdown into one tab), `replace-text`, `edit-cell` and `tabs` management are shipped; positional edits (`insert-text`, `delete-range`, `style-*`, `insert-table`) and comment writes are scaffolded as `NOT_IMPLEMENTED`.
+- **Docs writes**: `create` / `write` / `append` (Markdown into one tab), `replace-text`, `edit-cell` and `tabs` management are shipped; comment writes (`comment-add`, `comment-reply`, `comment-resolve`) are shipped; positional edits (`insert-text`, `delete-range`, `style-*`, `insert-table`) are scaffolded as `NOT_IMPLEMENTED`.
 - **Docs API gaps** — Docs has these, and Google's own importer (`drive upload --convert`) produces them, but the Docs API can't write them, so the Markdown writers can't either. Each write lists what it dropped under `lossy[]`; each gap is tracked until Google adds it ([`upstream-blocked`](https://github.com/JarvusInnovations/gws-axi/labels/upstream-blocked)):
   - native code blocks and their language — written as shaded monospace lines with no gap between them ([#83](https://github.com/JarvusInnovations/gws-axi/issues/83))
   - checked tasks — written unchecked, and `docs read` can't see the state either ([#84](https://github.com/JarvusInnovations/gws-axi/issues/84))
@@ -593,7 +606,7 @@ Conversations are addressed by id (from `chat spaces`) or by `--with <email>` �
 - **Drive writes**: `upload`, `mkdir`, `rename`, `move`, `trash`, `untrash`, `share`, and `unshare` are shipped; `create` / `copy` are still scaffolded as `NOT_IMPLEMENTED`. There is no permanent delete by design — `trash` is reversible for 30 days.
 - **Slides writes**: `skip` / `unskip` (hide slides in presentation mode) are shipped; `create` / `update` are still scaffolded as `NOT_IMPLEMENTED`.
 - **Sheets writes** set values, plus tab properties through `sheets tabs`: no formatting, widths, or validation yet. Rows and columns can be inserted and deleted, not moved, resized, hidden or grouped. Tabs can be renamed, moved, hidden, frozen and deleted (`sheets tabs`), but not colored, copied or protected. Sheets exposes no revision id, so the undo is the `written[]` block plus the editor's version history.
-- **Sheets notes**: `sheets note` writes one cell's note per call; there is no batch form. Comments (`sheets comments`) are read-only.
+- **Sheets notes**: `sheets note` writes one cell's note per call; there is no batch form. Comments are read with `sheets comments` and written with `sheets comment-add` / `comment-reply` / `comment-resolve` (file-level only: no cell anchoring).
 - **Sheets query** reads one tab per query; the language has no joins. Values in the preview are the sheet's formatted text, and the JSON export holds the raw values.
 - **Testing-mode tokens** still expire every 7 days *if* you haven't published your OAuth app yet. Run `gws-axi auth publish` for the walkthrough — it covers the single-developer Production flow and removes the expiry once you've re-auth'd each account.
 
