@@ -97,6 +97,13 @@ The last condition keeps the warning off events that never listed the organizer 
 the API before this change) when an unrelated guest is removed. A full `--replace-attendees`
 list is a statement of the whole guest list, so it warns whatever the list held before.
 
+## Guests and Google Meet
+
+Whether an event has guests other than self also decides whether `create` (and an `update`
+that gives an event its first guest) attaches a Google Meet by default, following the
+account's Calendar auto-add setting. The self row added above never counts as a guest for
+that. See [calendar-conferencing](calendar-conferencing.md#writes-google-meet-on-create-and-update).
+
 ## calendar get
 
 The `attendees` table's `optional` column carries a ✓ for every guest Google returns with

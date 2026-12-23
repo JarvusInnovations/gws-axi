@@ -16,11 +16,19 @@ import {
   rejectOverlap,
   sameEmail,
 } from "./self-attendee.js";
+import {
+  decideUpdateMeet,
+  meetPatch,
+  meetReport,
+  setMeetFlag,
+  settleConference,
+  type MeetFlag,
+} from "./conference.js";
 
 export const UPDATE_HELP = `usage: gws-axi calendar update <event-id> [flags]
 args[1]:
   <event-id>             Event ID to update (from \`calendar events\` or \`calendar get\`)
-flags[16]:
+flags[18]:
   --summary <text>       New event title
   --start <iso>          New start time (ISO datetime or YYYY-MM-DD for all-day)
   --end <iso>            New end time
@@ -35,6 +43,8 @@ flags[16]:
                          required; add optional guests to it with --add-optional-attendees
   --free                 Show as free: the event stops blocking your availability
   --busy                 Show as busy
+  --meet                 Attach a Google Meet (no-op if the event already has a conference)
+  --no-meet              Remove the event's Google Meet (refused for an add-on conference)
   --timezone <tz>        IANA zone for new --start/--end values
   --send-updates <mode>  none | all | externalOnly (default: none)
   --calendar <id>        Calendar containing the event (default: primary)
@@ -45,6 +55,7 @@ examples:
   gws-axi calendar update abc_123 --add-attendees eve@x.com --send-updates all
   gws-axi calendar update abc_123 --add-optional-attendees bob@example.com
   gws-axi calendar update abc_123 --free
+  gws-axi calendar update abc_123 --meet
 notes:
   Uses events.patch — only specified fields change; everything else stays
   as-is. If --start is given without --end or --duration, --end stays put
@@ -58,6 +69,21 @@ notes:
   If --remove-attendees or --replace-attendees leaves guests on an event
   you organize but takes you off its guest list, the update still runs
   and the output adds a \`warning\` naming the command that adds you back.
+  Google Meet: with neither --meet nor --no-meet, conferencing is left
+  alone, except when the update gives an event with no guests its first
+  guest other than you: then, as in the Calendar UI, a Meet is attached
+  if your "Automatically add Google Meet video conferences" setting is
+  on and the event has no conference yet. --meet and --no-meet each
+  count as a change on their own; when either turns out to need no
+  write, no patch is sent and the output says action: unchanged.
+output:
+  meet (when conferencing was in question): added (calendar auto-add
+  setting) | added (--meet) | kept (already had <provider>) | removed
+  (--no-meet) | none (--no-meet) | none (auto-add off) | none (setting
+  unreadable) | none (Meet not allowed on this calendar) | none
+  (calendar unreadable) | failed (...). When the event has a conference,
+  a conference{} block (provider, join_url, source) follows, as in
+  \`calendar get\`.
 `;
 
 const UPDATE_FLAGS = [
@@ -70,6 +96,8 @@ const UPDATE_FLAGS = [
   "--end",
   "--free",
   "--location",
+  "--meet",
+  "--no-meet",
   "--remove-attendees",
   "--replace-attendees",
   "--send-updates",
@@ -94,6 +122,7 @@ interface ParsedFlags {
   sendUpdates: "all" | "externalOnly" | "none";
   calendar: string;
   availability: Availability | undefined;
+  meet: MeetFlag;
 }
 
 function parseDurationMs(value: string): number {
@@ -195,6 +224,10 @@ export function parseFlags(args: string[]): ParsedFlags {
       case "--free":
       case "--busy":
         flags.availability = setAvailability(flags.availability, arg);
+        break;
+      case "--meet":
+      case "--no-meet":
+        flags.meet = setMeetFlag(flags.meet, arg);
         break;
       default:
         if (arg.startsWith("--")) rejectUnknownFlag(arg, "update", UPDATE_FLAGS);
@@ -342,12 +375,13 @@ export async function calendarUpdateCommand(account: string, args: string[]): Pr
     flags.removeAttendees.length > 0 ||
     flags.replaceAttendees !== undefined ||
     flags.addOptionalAttendees.length > 0 ||
-    flags.availability !== undefined;
+    flags.availability !== undefined ||
+    flags.meet !== undefined;
   if (!hasChanges) {
     throw new AxiError("No update flags provided — nothing to change", "VALIDATION_ERROR", [
       "Pass at least one of --summary, --start, --end, --duration,",
       "--description, --location, --add-attendees, --add-optional-attendees, --remove-attendees,",
-      "--replace-attendees, --free, or --busy",
+      "--replace-attendees, --free, --busy, --meet, or --no-meet",
     ]);
   }
 
@@ -394,26 +428,50 @@ export async function calendarUpdateCommand(account: string, args: string[]): Pr
 
   const { body, madeOptional } = buildPatchBody(flags, existing);
 
-  let updated: calendar_v3.Schema$Event;
-  try {
-    const res = await api.events.patch({
-      calendarId: flags.calendar,
-      eventId: flags.eventId,
-      requestBody: body,
-      sendUpdates: flags.sendUpdates,
-    });
-    updated = res.data;
-  } catch (err) {
-    throw translateGoogleError(err, {
-      account,
-      operation: "calendar.events.patch",
-    });
+  const decision = await decideUpdateMeet({
+    api,
+    account,
+    calendarId: flags.calendar,
+    flag: flags.meet,
+    before: existing,
+    patchAttendees: body.attendees,
+  });
+  const conferenceData = meetPatch(decision);
+  // null removes the conference: the type omits null, but the JSON body keeps it.
+  if (conferenceData !== undefined) {
+    body.conferenceData = conferenceData as calendar_v3.Schema$ConferenceData;
   }
+
+  // A Meet flag that needed no write, and nothing else to change: no patch.
+  const unchanged = Object.keys(body).length === 0;
+  let updated: calendar_v3.Schema$Event;
+  if (unchanged) {
+    updated = existing;
+  } else {
+    try {
+      const res = await api.events.patch({
+        calendarId: flags.calendar,
+        eventId: flags.eventId,
+        requestBody: body,
+        sendUpdates: flags.sendUpdates,
+        ...(conferenceData !== undefined ? { conferenceDataVersion: 1 } : {}),
+      });
+      updated = conferenceData ? await settleConference(api, flags.calendar, res.data) : res.data;
+    } catch (err) {
+      throw translateGoogleError(err, {
+        account,
+        operation: "calendar.events.patch",
+      });
+    }
+  }
+
+  const report = meetReport({ decision, event: updated, calendarId: flags.calendar });
+  if (report.failed) process.exitCode = 1;
 
   const blocks: string[] = [];
   const changedFields = Object.keys(body).map((k) => (k === "transparency" ? "availability" : k));
   const action: Record<string, unknown> = {
-    action: "updated",
+    action: unchanged ? "unchanged" : "updated",
     account,
     calendar: flags.calendar,
     fields_changed: changedFields,
@@ -428,7 +486,8 @@ export async function calendarUpdateCommand(account: string, args: string[]): Pr
     removed: flags.removeAttendees.length > 0,
   });
   if (madeOptional.length > 0) action.made_optional = madeOptional;
-  if (warning) action.warning = warning;
+  const warnings = [warning, report.warning].filter(Boolean);
+  if (warnings.length > 0) action.warning = warnings.join(". ");
   blocks.push(renderObject(action));
 
   const attendees = updated.attendees ?? [];
@@ -440,17 +499,19 @@ export async function calendarUpdateCommand(account: string, args: string[]): Pr
     status: updated.status ?? "",
     attendee_count: attendees.length,
   };
+  if (report.meet) event.meet = report.meet;
   const optional = optionalEmails(updated);
   if (optional.length > 0) event.optional_attendees = optional;
   event.availability = availabilityOf(updated);
   event.html_link = updated.htmlLink ?? "";
   blocks.push(renderObject({ event }));
+  if (report.conference) blocks.push(renderObject({ conference: report.conference }));
 
-  const suggestions: string[] = [];
+  const suggestions: string[] = [...report.help];
   suggestions.push(
     `Run \`gws-axi calendar get ${updated.id} --calendar ${flags.calendar}\` to view full updated event`,
   );
-  if (flags.sendUpdates === "none" && attendees.length > 0) {
+  if (!unchanged && flags.sendUpdates === "none" && attendees.length > 0) {
     suggestions.push(
       `Attendees were NOT notified of this change (--send-updates none). Run the same command with --send-updates all to resend invitations`,
     );

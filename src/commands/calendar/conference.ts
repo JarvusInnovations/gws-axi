@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { AxiError } from "axi-sdk-js";
 import type { calendar_v3 } from "googleapis";
+import { translateGoogleError } from "../../google/client.js";
 
 /**
  * Conferencing / join-URL resolution for calendar events.
@@ -169,4 +172,361 @@ export function extractConference(event: calendar_v3.Schema$Event): ConferenceIn
 /** Best single tappable join URL for an event, or "" when none resolves. */
 export function resolveJoinUrl(event: calendar_v3.Schema$Event): string {
   return extractConference(event)?.joinUrl ?? "";
+}
+
+/**
+ * The `conference{}` object `get`, `create` and `update` print: provider,
+ * join_url and source, each omitted when empty, plus `status` when a create
+ * request has not (yet) succeeded.
+ */
+export function conferenceObject(info: ConferenceInfo, status?: string): Record<string, unknown> {
+  const obj: Record<string, unknown> = {};
+  if (info.provider) obj.provider = info.provider;
+  if (info.joinUrl) obj.join_url = info.joinUrl;
+  if (info.source) obj.source = info.source;
+  if (status && status !== "success") obj.status = status;
+  return obj;
+}
+
+/** The `Join <provider>: <url>` help line, flagged when the URL was scraped. */
+export function joinHelpLine(info: ConferenceInfo | null): string | undefined {
+  if (!info?.joinUrl) return undefined;
+  const via = info.fromScrape ? ` (scraped from ${info.source} — verify before use)` : "";
+  return `Join ${info.provider || "meeting"}: ${info.joinUrl}${via}`;
+}
+
+// ---------------------------------------------------------------------------
+// Writes: Google Meet on create and update
+// (specs/commands/calendar-conferencing.md § Writes)
+// ---------------------------------------------------------------------------
+
+/** `--meet` → "meet", `--no-meet` → "no-meet", neither → undefined (follow the setting). */
+export type MeetFlag = "meet" | "no-meet" | undefined;
+
+export function setMeetFlag(current: MeetFlag, arg: string): MeetFlag {
+  const next: MeetFlag = arg === "--meet" ? "meet" : "no-meet";
+  if (current && current !== next) {
+    throw new AxiError("--meet and --no-meet are mutually exclusive", "VALIDATION_ERROR", [
+      "Pass one: --meet attaches a Google Meet, --no-meet keeps or takes it off",
+      "Pass neither to follow your Calendar auto-add setting",
+    ]);
+  }
+  return next;
+}
+
+/** Attendees other than the account itself (case-insensitive). */
+export function guestCount(
+  attendees: calendar_v3.Schema$EventAttendee[] | null | undefined,
+  self: string,
+): number {
+  const me = self.toLowerCase();
+  return (attendees ?? []).filter((a) => a.email && a.email.toLowerCase() !== me && !a.self).length;
+}
+
+/** True when the event carries a structured conference (any provider). */
+export function hasStructuredConference(event: calendar_v3.Schema$Event): boolean {
+  return Boolean(event.conferenceData || event.hangoutLink);
+}
+
+const GOOGLE_CONFERENCE_TYPES = new Set(["hangoutsMeet", "eventHangout", "eventNamedHangout"]);
+
+/** True when the event's structured conference is Google's own (Meet or legacy Hangouts). */
+export function isGoogleConference(event: calendar_v3.Schema$Event): boolean {
+  const cd = event.conferenceData;
+  if (!cd) return Boolean(event.hangoutLink);
+  const type = cd.conferenceSolution?.key?.type ?? cd.createRequest?.conferenceSolutionKey?.type;
+  if (type) return GOOGLE_CONFERENCE_TYPES.has(type);
+  // No type at all: a hangoutLink still marks it as Google's.
+  return Boolean(event.hangoutLink);
+}
+
+/** The body fragment that asks Google to create a Meet. */
+export function meetCreateRequest(
+  newId: () => string = randomUUID,
+): calendar_v3.Schema$ConferenceData {
+  return {
+    createRequest: {
+      requestId: newId(),
+      conferenceSolutionKey: { type: "hangoutsMeet" },
+    },
+  };
+}
+
+export type MeetWhy = "--meet" | "calendar auto-add setting";
+
+/**
+ * What the write will do about conferencing, decided before the write.
+ * - attach: send a create request
+ * - remove: send `conferenceData: null`
+ * - none: send nothing; `label` is the final `meet:` value, `hint` asks for
+ *   the `update --meet` help line, `note` is an extra help line
+ * - skip: update only — conferencing was not in question; no `meet:` line
+ */
+export type MeetDecision =
+  | { kind: "attach"; why: MeetWhy }
+  | { kind: "remove" }
+  | { kind: "none"; label: string; hint?: boolean; note?: string }
+  | { kind: "skip" };
+
+type CalendarApi = Pick<calendar_v3.Calendar, "settings" | "calendars" | "events">;
+
+/** The account's `autoAddHangouts` setting, or null when it can't be read. */
+async function readAutoAdd(api: CalendarApi): Promise<boolean | null> {
+  try {
+    const res = await api.settings.get({ setting: "autoAddHangouts" });
+    const raw = res.data.value;
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** The calendar's allowed conference solution types. Throws the Google error. */
+async function allowedTypes(api: CalendarApi, calendarId: string): Promise<string[]> {
+  const res = await api.calendars.get({ calendarId });
+  return res.data.conferenceProperties?.allowedConferenceSolutionTypes ?? [];
+}
+
+/**
+ * Check the calendar allows Meet. Under `--meet` a refusal or failed read is
+ * an error before any write; by default it is a `none` decision.
+ */
+async function attachIfAllowed(
+  api: CalendarApi,
+  account: string,
+  calendarId: string,
+  why: MeetWhy,
+): Promise<MeetDecision> {
+  let types: string[];
+  try {
+    types = await allowedTypes(api, calendarId);
+  } catch (err) {
+    if (why === "--meet") {
+      throw translateGoogleError(err, { account, operation: "calendar.calendars.get" });
+    }
+    return {
+      kind: "none",
+      label: "none (calendar unreadable)",
+      hint: true,
+      note: `Could not read calendar '${calendarId}' to check it allows Google Meet, so none was attached`,
+    };
+  }
+  if (types.includes("hangoutsMeet")) return { kind: "attach", why };
+  const listed = types.length > 0 ? types.join(", ") : "none";
+  if (why === "--meet") {
+    throw new AxiError(
+      `Calendar '${calendarId}' does not allow Google Meet (allowed conference types: ${listed}). Nothing was written`,
+      "MEET_NOT_ALLOWED",
+      [
+        "Run the same command without --meet to write the event with no conference",
+        "Or write to a calendar that allows Meet with --calendar <id>",
+      ],
+    );
+  }
+  return {
+    kind: "none",
+    label: "none (Meet not allowed on this calendar)",
+    note: `Calendar '${calendarId}' does not allow Google Meet (allowed conference types: ${listed}), so none was attached`,
+  };
+}
+
+/** The setting-driven attach shared by create and update's first-guest case. */
+async function followSetting(
+  api: CalendarApi,
+  account: string,
+  calendarId: string,
+): Promise<MeetDecision> {
+  const autoAdd = await readAutoAdd(api);
+  if (autoAdd === null) {
+    return {
+      kind: "none",
+      label: "none (setting unreadable)",
+      hint: true,
+      note: "Could not read your Calendar auto-add setting (autoAddHangouts), so no Meet was attached",
+    };
+  }
+  if (!autoAdd) return { kind: "none", label: "none (auto-add off)", hint: true };
+  return attachIfAllowed(api, account, calendarId, "calendar auto-add setting");
+}
+
+/** Decide conferencing for `calendar create`. Reads only what the decision needs. */
+export async function decideCreateMeet(opts: {
+  api: CalendarApi;
+  account: string;
+  calendarId: string;
+  flag: MeetFlag;
+  attendees: calendar_v3.Schema$EventAttendee[] | undefined;
+}): Promise<MeetDecision> {
+  const { api, account, calendarId, flag, attendees } = opts;
+  if (flag === "no-meet") return { kind: "none", label: "none (--no-meet)" };
+  if (flag === "meet") return attachIfAllowed(api, account, calendarId, "--meet");
+  if (guestCount(attendees, account) === 0) {
+    return { kind: "none", label: "none (no guests)", hint: true };
+  }
+  return followSetting(api, account, calendarId);
+}
+
+/** Decide conferencing for `calendar update`, given the event before and the patch's attendees. */
+export async function decideUpdateMeet(opts: {
+  api: CalendarApi;
+  account: string;
+  calendarId: string;
+  flag: MeetFlag;
+  before: calendar_v3.Schema$Event;
+  /** The attendee list the patch sends, or undefined when attendees don't change. */
+  patchAttendees: calendar_v3.Schema$EventAttendee[] | undefined;
+}): Promise<MeetDecision> {
+  const { api, account, calendarId, flag, before, patchAttendees } = opts;
+  const existing = extractConference(before);
+  const provider = existing?.provider || "a conference";
+
+  if (flag === "no-meet") {
+    if (!hasStructuredConference(before)) {
+      const note =
+        existing?.fromScrape && existing.joinUrl
+          ? `The ${existing.provider} link in the event's ${existing.source} is text, not an attached conference; --no-meet leaves it`
+          : undefined;
+      return { kind: "none", label: "none (--no-meet)", note };
+    }
+    if (!isGoogleConference(before)) {
+      throw new AxiError(
+        `Event '${before.id ?? ""}' has a ${provider} conference from a Calendar add-on, not a Google Meet. Nothing was written`,
+        "CONFERENCE_NOT_MEET",
+        [
+          "Remove it with that provider's add-on in Google Calendar",
+          "Or run the same command without --no-meet to make the other changes",
+        ],
+      );
+    }
+    return { kind: "remove" };
+  }
+
+  if (flag === "meet") {
+    if (hasStructuredConference(before)) {
+      return { kind: "none", label: `kept (already had ${provider})` };
+    }
+    return attachIfAllowed(api, account, calendarId, "--meet");
+  }
+
+  // Default: only the first-guest transition is in question.
+  if (patchAttendees === undefined) return { kind: "skip" };
+  if (guestCount(before.attendees, account) > 0) return { kind: "skip" };
+  if (guestCount(patchAttendees, account) === 0) return { kind: "skip" };
+  if (hasStructuredConference(before)) {
+    return { kind: "none", label: `kept (already had ${provider})` };
+  }
+  return followSetting(api, account, calendarId);
+}
+
+/** The body change a decision makes, or undefined when it makes none. */
+export function meetPatch(
+  decision: MeetDecision,
+  newId?: () => string,
+): calendar_v3.Schema$ConferenceData | null | undefined {
+  if (decision.kind === "attach") return meetCreateRequest(newId);
+  if (decision.kind === "remove") return null;
+  return undefined;
+}
+
+/** Bounded re-reads while Google finishes a Meet (spec: 3 reads, 1 s apart). */
+export const MEET_POLL = { attempts: 3, delayMs: 1000 };
+
+/** The create request's status on a written event, or "" when it carries none. */
+export function createStatus(event: calendar_v3.Schema$Event): string {
+  return event.conferenceData?.createRequest?.status?.statusCode ?? "";
+}
+
+/**
+ * Re-read the event while its create request is `pending`. Returns the latest
+ * copy; a failed re-read keeps the copy in hand (the write already happened).
+ */
+export async function settleConference(
+  api: CalendarApi,
+  calendarId: string,
+  event: calendar_v3.Schema$Event,
+): Promise<calendar_v3.Schema$Event> {
+  let current = event;
+  for (let i = 0; i < MEET_POLL.attempts && createStatus(current) === "pending"; i++) {
+    await new Promise((resolve) => setTimeout(resolve, MEET_POLL.delayMs));
+    try {
+      const res = await api.events.get({ calendarId, eventId: event.id ?? "" });
+      current = res.data;
+    } catch {
+      return current;
+    }
+  }
+  return current;
+}
+
+export interface MeetReport {
+  /** The `meet:` value, or undefined when no line is shown. */
+  meet: string | undefined;
+  /** The `conference{}` object when the written event has a conference. */
+  conference: Record<string, unknown> | undefined;
+  help: string[];
+  /** A `warning:` for the action block. */
+  warning?: string;
+  /** True when what `--meet` asked for did not happen (exit 1). */
+  failed: boolean;
+}
+
+/** Turn a decision and the written (and settled) event into the output parts. */
+export function meetReport(opts: {
+  decision: MeetDecision;
+  event: calendar_v3.Schema$Event;
+  calendarId: string;
+}): MeetReport {
+  const { decision, event, calendarId } = opts;
+  const id = event.id ?? "";
+  const calFlag = ` --calendar ${calendarId}`;
+  const help: string[] = [];
+  let meet: string | undefined;
+  let warning: string | undefined;
+  let failed = false;
+  const status = createStatus(event);
+
+  switch (decision.kind) {
+    case "attach":
+      if (status === "failure") {
+        meet = `failed (${decision.why})`;
+        warning = `Google could not create the Meet for event '${id}'; the event was written without one`;
+        help.push(
+          `Run \`gws-axi calendar update ${id} --meet${calFlag}\` to try again with a new request`,
+        );
+        failed = decision.why === "--meet";
+      } else {
+        meet = `added (${decision.why})`;
+        if (status === "pending") {
+          help.push(
+            `Google is still creating the Meet. Run \`gws-axi calendar get ${id}${calFlag}\` to read the join link`,
+          );
+        }
+      }
+      break;
+    case "remove":
+      meet = "removed (--no-meet)";
+      break;
+    case "none":
+      meet = decision.label;
+      if (decision.note) help.push(decision.note);
+      if (decision.hint) {
+        help.push(`Run \`gws-axi calendar update ${id} --meet${calFlag}\` to attach a Google Meet`);
+      }
+      break;
+    case "skip":
+      break;
+  }
+
+  let conference: Record<string, unknown> | undefined;
+  const info = extractConference(event);
+  if (info && (hasStructuredConference(event) || info.joinUrl)) {
+    const shown =
+      decision.kind === "attach" && !info.provider ? { ...info, provider: "Google Meet" } : info;
+    conference = conferenceObject(shown, status);
+    const join = joinHelpLine(shown);
+    if (join) help.unshift(join);
+  }
+  return { meet, conference, help, warning, failed };
 }
