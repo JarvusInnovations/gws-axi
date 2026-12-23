@@ -1,10 +1,11 @@
 ---
-status: in-progress
+status: done
 depends: [calendar-conferencing, calendar-self-attendee]
 specs:
   - specs/commands/calendar-conferencing.md
   - specs/commands/calendar-attendees.md
 issues: [161]
+pr: 164
 ---
 
 # Plan: Google Meet on calendar create and update
@@ -40,13 +41,32 @@ Meet on update. Output reports `meet:` and the same `conference{}` block `get` p
 
 ## Validation
 
-- [ ] Unit (mocked `calendarClient`): default create with setting on/off/unreadable, guests and
+- [x] Unit (mocked `calendarClient`): default create with setting on/off/unreadable, guests and
       no guests (self alone is no guest); `--meet` (no setting read), `--no-meet` (no reads);
       disallowed type under `--meet` (no write) and by default (disclosed); unreadable calendar;
       pending then resolved; pending timeout with the `calendar get` help line; failure;
       both flags.
-- [ ] Unit, update: first guest added with setting on; guests already present; existing
+- [x] Unit, update: first guest added with setting on; guests already present; existing
       conference kept; `--meet` attach and idempotent no-op (no patch); `--no-meet` removes Meet,
       refuses an add-on conference (no patch), no-op without one; scraped link left in place.
-- [ ] `bun run lint`, `format:check`, `typecheck`, `build`, `test` pass.
-- [ ] Live: not run by the implementer (would create real events); manual list in the PR.
+- [x] `bun install --frozen-lockfile`, `bun run lint`, `format:check`, `typecheck`, `build`, `test`
+      (80 files, 1429 tests) pass.
+- [x] Live: **deliberately not run** (it would create real events); the manual list is in the PR.
+
+## Notes
+
+- The Settings reference says `autoAddHangouts` applies to "all events" and that the server
+  ignores it once `conferenceDataVersion` > 0. gws-axi follows the web UI (events with guests),
+  as the issue asked; the spec's upstream table records the difference.
+- `createRequest.status` can be `failure`, which the brief didn't name: the event is written
+  without a conference, `meet: failed (…)` plus a `warning`, exit 1 under `--meet` only.
+- Removal by `conferenceData: null` is the closest documented form (the guide says
+  conferenceData can "clear" a conference) and is unverified live.
+- `update --meet` / `--no-meet` that needs no write sends no patch and reports
+  `action: unchanged`.
+- No new scope: `auth/calendar` covers `settings.get`, `calendars.get`, and conference writes.
+
+## Follow-ups
+
+- `--conference <type>` for add-on providers, if asked for.
+- Live check of the removal and of `pending` resolution (manual list in PR #164).
