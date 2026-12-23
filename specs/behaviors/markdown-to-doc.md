@@ -48,7 +48,8 @@ the same Markdown, after normalization:
 - A page break reads back as two rules with a blank line between them. Two rules in a row
   written for any other reason are therefore a page break after a round trip.
 - Every list item is on its own line, indented two spaces per level.
-- Trailing whitespace on a line and runs of more than one blank line are collapsed.
+- Trailing whitespace on a line and runs of more than one blank line are collapsed, except
+  inside a code block, whose lines read back exactly (§ Code blocks).
 
 Google's exporter (`docs download --as text/markdown`) is a secondary check, not the target: it
 round-trips most of the same constructs but drops a few (noted below), and it exports every tab
@@ -69,7 +70,7 @@ at once.
 | Nested list (indented items) | Nesting level 1…8 of the same list | ✅ | Nesting deeper than the API allows is flattened to the deepest level and disclosed |
 | `- [ ] task`, `- [x] task` | List item with preset `BULLET_CHECKBOX` | ✅ as `- [ ]` | **The checked state cannot be set through the API**; every task is written unchecked and the count of checked tasks is disclosed |
 | `> quote` | `NORMAL_TEXT` paragraph indented 30pt start, first line, and end | ✅ | The exact indents Google's importer uses, which is what its exporter turns back into `>` |
-| Fenced or indented code block | One `NORMAL_TEXT` paragraph per line, every run in `Roboto Mono` | ✅ (fence, no language) | **Not** a native Docs code block. Docs has one (with a language selector), and Google's importer creates it, but the Docs API can neither create one nor read one back, so the language is disclosed as dropped |
+| Fenced or indented code block | One `NORMAL_TEXT` paragraph per line, every run in `Roboto Mono`, shaded light gray, with no space between the lines (§ Code blocks) | ✅ (fence, no language; blank lines kept) | **Not** a native Docs code block. Docs has one (with a language selector), and Google's importer creates it (`drive upload --convert`), but the Docs API can neither create one nor read one back (#83), so the language is disclosed as dropped. No syntax highlighting |
 | `\| table \|` | Table, first row bold and pinned as the header row; cells carry only the style their own Markdown asks for | ✅ | `docs read` does not re-emit the header row's bold, since a GFM header is bold by construction. A table may be the only block, the first, or the last |
 | `<br>` inside a cell | A hard line break (`\u000b`) in the cell's paragraph — the same encoding as a hard break outside a table | ✅ as `<br>` | GFM's de facto multi-line cell. A line break, not a paragraph: no paragraph spacing opens up between the lines |
 | `\| wide \|\|\|` — extra pipes closing a cell | The cell merged across that many columns (`mergeTableCells`) | ✅ | Column span, in MultiMarkdown's notation (§ Merged cells). The cells it covers are not written in the Markdown |
@@ -193,6 +194,59 @@ hard division, which is what was meant.
 - **Read back.** A paragraph that holds a page break is rendered as its text, if any,
   followed by `---`, a blank line and `---`.
 
+### Code blocks
+
+Docs' native code block, with its language selector, cannot be written through the API
+(§ Upstream gaps, #83). So the converter builds the closest thing the API allows: a block
+that reads as one unit on the page, keeps its lines tight, and reads back as one fence.
+
+- **One paragraph per line.** Each line of the block, blank lines included, is its own
+  `NORMAL_TEXT` paragraph whose text and newline are in `Roboto Mono`. A blank line is an empty
+  paragraph, never dropped, so the block stays contiguous. An indented code block loses only
+  the newline Markdown ends it with, not a blank line of its own.
+- **Shaded.** Every line's paragraph gets paragraph shading in `CODE_BLOCK_SHADING`, `#F3F3F3`.
+  That is "light gray 3" in the Docs editor's own colour picker, so a person can match or
+  extend it by hand. Google documents no colour for its native block, and the API cannot read
+  one back, so the shade is a neutral light gray of this converter's choosing, not a copy of
+  Google's.
+- **Tight inside, normal at the edges.** Every line has line spacing 100 (single) and 0pt
+  space above. Every line but the last has 0pt space below. The last line keeps the space
+  below of its named style, so the block is set off from what follows exactly as one
+  paragraph would be. The first line keeps whatever the spacing rules give the first
+  paragraph in its position (§ Spacing): 0pt at the top of a tab or a page, the table gap
+  after a table, and otherwise its named style's space above. So inside a block there is no
+  vertical gap between lines, and around it the tab's rhythm is unchanged.
+- **Inside a quote** the lines also carry the quote's indents, and the shading follows them.
+- **Inside a list item** a fence is not supported as a block. Each of its lines is written as a
+  monospace list item at the item's level, without the shading or the tight spacing, as it was
+  before this rule. `docs read` reads those back as list items of inline code. A table cell
+  cannot hold a fence: GFM ends a cell at the line break, so backticks in a cell are inline
+  code.
+- **The language is dropped and disclosed** (`lossy[]: code_language,N,dropped`), as before.
+  Nothing in the API can hold it, and putting it into the Doc as visible text would make it
+  part of the code. No syntax highlighting is attempted. When a language was dropped, the
+  response points to `drive upload --convert`: Google's importer makes a native code block
+  with the language, at the cost of a whole new Doc built by Google's converter
+  ([drive-upload](../commands/drive-upload.md)).
+
+**Read back.** `docs read` renders a run of code lines as one fence:
+
+- A **code line** is a body paragraph, not a list item or heading, whose every run with visible
+  text is monospace (unchanged; this also reads Google's importer's blocks and blocks written
+  before this rule).
+- A **blank code line** is an empty or whitespace-only paragraph, not a list item or heading,
+  whose runs (its newline included) are monospace. It belongs to the block when it sits
+  between two code lines, or when it is shaded. So a blank line written by an older version
+  (unshaded) reads back inside its fence, and so does a blank first or last line written by
+  this one.
+- **Two blocks meet** where a shaded code line has a space below that is not an explicit 0pt:
+  the writer's last line. The fence closes there, so two adjacent fences read back as two.
+  Unshaded lines (older writes, Google's importer) never split, as before.
+- Shading alone, or zero spacing alone, never makes a paragraph code: a shaded or tightly
+  spaced paragraph in a proportional font reads back as an ordinary paragraph.
+- The lines inside a fence are emitted exactly, blank lines included: the read's collapse of
+  repeated blank lines applies outside fences only.
+
 ### Frontmatter
 
 A Markdown file may open with YAML frontmatter: metadata it carries for tooling (type, title,
@@ -254,6 +308,15 @@ the one paragraph where a structure interrupts that rhythm:
 - **Space after a table.** A Docs table has no bottom margin, so the paragraph that follows one
   gets `spaceAbove` equal to the tab's `NORMAL_TEXT` space-below — unless it is a heading,
   whose own style already carries space above.
+- **Nothing between the lines of a code block.** A code block's lines are paragraphs, so each
+  would otherwise carry the full paragraph gap and the block would read as double-spaced
+  text. Inside a block the converter sets 0pt above and below on each line (and single line
+  spacing), and leaves the block's two edges to the rules above: the first line is spaced as
+  any first paragraph in its position, the last keeps its named style's space below
+  (§ Code blocks). This adds no paragraph and removes none, so the guarantee against empty
+  spacer paragraphs is unchanged, and the space around a block still comes from the tab's
+  named style: `docs tabs update --paragraph-spacing` changes it there as it does after any
+  paragraph. Only the space *between* a block's own lines is fixed at zero.
 - **Paragraph spacing is guaranteed on every tab gws-axi writes.** An account's Doc template
   may give `NORMAL_TEXT` no space above or below at all. A Doc written into such a tab has no
   paragraph spacing anywhere: paragraphs, and the paragraph after a list, run together. So
@@ -278,7 +341,9 @@ A `docs read` of a Doc written this way has no blank-line artifacts to round-tri
 Four constructs exist in Docs, and Google's importer creates them, but the Docs API cannot write
 them. Each is tracked with the `upstream-blocked` label so the converter can adopt it when the
 API does: native code blocks with a language (#83), checked tasks (#84), image alt text (#85),
-and a native horizontal rule (#86). Each issue names the discovery revision last checked.
+and a native horizontal rule (#86). Each issue names the discovery revision last checked;
+for #83 that is revision 20261217, checked 2026-12-23. What the converter writes for a code
+block in the meantime is in § Code blocks.
 
 ## Disclosure
 
@@ -321,6 +386,10 @@ nothing is left behind unmentioned.
 | A heading at the top of a Doc shows its named style's space-above as a visible gap; `paragraphStyle.spaceAbove: 0pt` on that paragraph removes it without changing the style | **Observed 2026-10-02**: the paragraph reads back with `spaceAbove` 0 and the style intact |
 | Google's exporter drops a continuous section break, and drops a bottom-bordered empty paragraph too | Observed: neither comes back as `---` |
 | Because of the row above, Google's exporter fences only native code blocks: monospace paragraphs written through the API come back as inline code per line, whatever their spacing or newline styling | Observed: three encodings tried, none fenced |
+| Discovery revision 20261217 has no request or schema for a code block or a language: the `Request` union, `ParagraphStyle`, `TextStyle`, `StructuralElement` and `ParagraphElement` carry nothing of the kind, and the new comment requests (`insertComment`, `addCommentReply`, `updateCommentPost`, `deleteComment`, `deleteCommentReply`) act on comment threads only | **Checked 2026-12-23** against the live discovery document |
+| `ParagraphStyle.shading.backgroundColor` sets a paragraph's background, through `updateParagraphStyle` with the `shading` field | Documented (discovery). That adjacent shaded paragraphs with 0pt between them render as one unbroken band is **assumed, not yet observed** |
+| A code block as one paragraph with `\u000b` breaks was weighed against one paragraph per line and not chosen. Google's exporter fences neither (the exporter row above), so the export is no better either way. Per-line paragraphs are what Google's importer and every earlier write produce, so `docs read` keeps one reading of a code block, not two; a person pressing Enter in the block makes a new paragraph, which then stays part of it; and a hard break already reads back as a Markdown hard break, which code would have to special-case. Copy and paste out of the editor give the same lines either way | Design choice, 2026-12-23 |
+| Inserting a table after a code block merges the table's stray paragraph into the block's last line, which then ends with the stray's newline in the following paragraph's font. The converter sets that newline back to `Roboto Mono`, so a blank last line is still a blank code line | Follows from the `insertTable` rows above; not separately observed |
 | `insertTable` at a paragraph's start inserts a newline before the table; the new empty paragraph inherits the style and bullet of the paragraph it split off, and **the new cells' paragraphs inherit its text style too** (bold text after the table makes every cell bold) | Observed: a rule paragraph doubled until the new one was reset; **Observed 2026-10-08**: cells read back `bold: true` with no text of their own |
 | The empty paragraph before an inserted table cannot be deleted by its own range (400 `Cannot delete the requested range`), but deleting the newline that ends the *preceding* paragraph merges the two, and the merged paragraph keeps the preceding one's style — a `HEADING_1` stays a heading with the table directly below it | **Observed 2026-10-08** |
 | `insertText` with empty `text` is a 400 (`Insert text requests must specify text to insert`) | **Observed 2026-10-08** |
