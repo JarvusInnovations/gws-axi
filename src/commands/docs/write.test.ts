@@ -159,3 +159,27 @@ describe("docs write code-block help line", () => {
     expect(line).toContain("`gws-axi drive upload <file.md> --convert --account a@example.com`");
   });
 });
+
+describe("docs append below a code block (markdown-to-doc § Spacing, gaps around a code block)", () => {
+  it("spaces an append into a tab that ends shaded as below a block; never a replace", async () => {
+    const { tabWriteRequests } = await import("./write.js");
+    const { parseMarkdown } = await import("./md-to-doc.js");
+    const parsed = parseMarkdown("next");
+    const tab = {
+      id: "t.1",
+      title: "",
+      index: 0,
+      parent: "",
+      emoji: "",
+      end: 40,
+      normalStyleRead: true,
+      spaceBelowPt: 10,
+      endsShaded: true,
+    };
+    expect(tabWriteRequests(parsed, tab, "append").placement.belowShaded).toBe(true);
+    expect(tabWriteRequests(parsed, tab, "replace").placement.belowShaded).toBe(false);
+    expect(
+      tabWriteRequests(parsed, { ...tab, endsShaded: false }, "append").placement.belowShaded,
+    ).toBe(false);
+  });
+});

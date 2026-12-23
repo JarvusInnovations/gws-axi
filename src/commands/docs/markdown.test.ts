@@ -436,21 +436,20 @@ describe("docs read markdown renderer: page breaks", () => {
 describe("docs read markdown renderer: code blocks (markdown-to-doc § Code blocks)", () => {
   const shade = { shading: { backgroundColor: { color: { rgbColor: { red: 0.95 } } } } };
   const tight = { ...shade, spaceAbove: { unit: "PT" }, spaceBelow: { unit: "PT" } };
-  /** A code line as the writer leaves it: shaded, and tight unless it ends the block. */
-  const code = (text: string, last = false): Element =>
-    para([[`${text}\n`, mono]], last ? { ...shade, spaceAbove: { unit: "PT" } } : tight);
+  /** A code line as the writer leaves it: shaded, 0pt above and below (proto3 omits the 0). */
+  const code = (text: string): Element => para([[`${text}\n`, mono]], tight);
+  /** The previous writer's last line: its space below was left to the named style. */
+  const oldLast = (text: string): Element =>
+    para([[`${text}\n`, mono]], { ...shade, spaceAbove: { unit: "PT" } });
+  /** The 1pt unshaded paragraph the writer puts between two adjacent blocks. */
+  const separator: Element = para([["\n", { fontSize: pt(1) }]], {
+    spaceAbove: { unit: "PT" },
+    lineSpacing: 100,
+  });
 
   it("reads a shaded block back as one fence, blank lines and edge blanks included", () => {
     expect(
-      render([
-        para(["intro\n"]),
-        code(""),
-        code("a"),
-        code(""),
-        code(""),
-        code("b"),
-        code("", true),
-      ]),
+      render([para(["intro\n"]), code(""), code("a"), code(""), code(""), code("b"), code("")]),
     ).toBe("intro\n\n```\n\na\n\n\nb\n\n```");
   });
 
@@ -466,8 +465,14 @@ describe("docs read markdown renderer: code blocks (markdown-to-doc § Code bloc
     ).toBe("```\na\n\nb\n```\n\nafter");
   });
 
-  it("splits two adjacent shaded blocks where the first one's last line is spaced", () => {
-    expect(render([code("a"), code("b", true), code("c"), code("d", true)])).toBe(
+  it("splits two adjacent blocks at the separator between them, which reads as nothing", () => {
+    expect(render([code("a"), code("b"), separator, code("c"), code("d")])).toBe(
+      "```\na\nb\n```\n\n```\nc\nd\n```",
+    );
+  });
+
+  it("splits blocks from the previous writer where the first one's last line is spaced", () => {
+    expect(render([code("a"), oldLast("b"), code("c"), oldLast("d")])).toBe(
       "```\na\nb\n```\n\n```\nc\nd\n```",
     );
   });
@@ -479,7 +484,7 @@ describe("docs read markdown renderer: code blocks (markdown-to-doc § Code bloc
   });
 
   it("keeps a fence between list items and paragraphs on its own lines", () => {
-    expect(render([para(["item\n"], {}, { listId: "l" }), code("x", true)])).toBe(
+    expect(render([para(["item\n"], {}, { listId: "l" }), code("x")])).toBe(
       "- item\n\n```\nx\n```",
     );
   });

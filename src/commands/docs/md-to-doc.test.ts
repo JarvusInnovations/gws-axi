@@ -807,36 +807,37 @@ describe("markdown-to-doc: code blocks (specs/behaviors/markdown-to-doc.md § Co
           below: s.paragraphStyle?.spaceBelow?.magnitude,
         };
       });
+  /** The space above set on the paragraph whose text is `text`, or undefined. */
+  const aboveOf = (requests: docs_v1.Schema$Request[], text: string) =>
+    paragraphStyles(requests).find(
+      (s) => covered(requests, s.range!) === text && s.fields?.includes("spaceAbove"),
+    )?.paragraphStyle?.spaceAbove?.magnitude;
   const mono = (requests: docs_v1.Schema$Request[]) =>
     requests
       .filter((r) => r.updateTextStyle?.textStyle?.weightedFontFamily?.fontFamily === MONO_FONT)
       .map((r) => r.updateTextStyle!.range);
+  const flush = { above: 0, below: 0 };
+  const withGap: Placement = { ...top, tableGapPt: 12 };
 
-  it("shades every line and leaves no gap between lines, only after the last", () => {
-    const { requests, parsed } = run("intro\n\n```js\na\nbb\nc\n```\n\nafter");
+  it("shades every line, no space above or below any, and the gap after is the next paragraph's", () => {
+    const { requests, parsed } = run("intro\n\n```js\na\nbb\nc\n```\n\nafter", withGap);
     expect(inserted(requests)).toBe("intro\na\nbb\nc\nafter");
     expect(lines(requests)).toEqual([
-      // The first line keeps its named style's space above; the last its space below.
-      { text: "a", above: undefined, below: 0 },
-      { text: "bb", above: 0, below: 0 },
-      { text: "c", above: 0, below: undefined },
+      { text: "a", ...flush },
+      { text: "bb", ...flush },
+      { text: "c", ...flush },
     ]);
-    // The paragraph after the block is untouched: it is spaced by the tab's style.
-    expect(paragraphStyles(requests).some((s) => covered(requests, s.range!) === "after")).toBe(
-      false,
-    );
+    // The band ends flush; the paragraph below opens with the tab's gap, unshaded.
+    expect(aboveOf(requests, "after")).toBe(12);
+    // The gap above the block is "intro"'s own space below: it is left alone.
+    expect(aboveOf(requests, "intro")).toBe(0);
     expect(parsed.lossy).toEqual([{ construct: "code_language", count: 1, handling: "dropped" }]);
   });
 
   it("keeps blank lines as empty shaded monospace paragraphs, the newline included", () => {
     const { requests } = run("```\na\n\n\nb\n```");
     expect(inserted(requests)).toBe("a\n\n\nb");
-    expect(lines(requests).map((l) => [l.text, l.below])).toEqual([
-      ["a", 0],
-      ["\n", 0], // an empty paragraph's range is its newline
-      ["\n", 0],
-      ["b", undefined],
-    ]);
+    expect(lines(requests).map((l) => l.text)).toEqual(["a", "\n", "\n", "b"]); // an empty paragraph's range is its newline
     expect(mono(requests)).toEqual([
       { startIndex: 1, endIndex: 3, tabId: TAB },
       { startIndex: 3, endIndex: 4, tabId: TAB },
@@ -845,44 +846,54 @@ describe("markdown-to-doc: code blocks (specs/behaviors/markdown-to-doc.md § Co
     ]);
   });
 
-  it("gives a block that opens the tab no space above, like any first paragraph", () => {
+  it("starts a block that opens the tab flush", () => {
     const { requests } = run("```\na\nb\n```\n\ntext");
     expect(lines(requests)).toEqual([
-      { text: "a", above: 0, below: 0 },
-      { text: "b", above: 0, below: undefined },
+      { text: "a", ...flush },
+      { text: "b", ...flush },
     ]);
   });
 
-  it("ends a tab with a block: the last line keeps its space below, nothing is added", () => {
+  it("ends a tab with a block flush, adding nothing after it", () => {
     const { requests } = run("text\n\n```\nx\ny\n```");
     expect(inserted(requests)).toBe("text\nx\ny");
-    expect(lines(requests).at(-1)).toEqual({ text: "y", above: 0, below: undefined });
+    expect(lines(requests).at(-1)).toEqual({ text: "y", ...flush });
   });
 
-  it("keeps two adjacent fences apart: the gap between them is the first one's last line's", () => {
-    const { requests } = run("```\na\nb\n```\n\n```\nc\nd\n```");
-    expect(lines(requests)).toEqual([
-      { text: "a", above: 0, below: 0 },
-      { text: "b", above: 0, below: undefined },
-      { text: "c", above: undefined, below: 0 },
-      { text: "d", above: 0, below: undefined },
-    ]);
+  it("puts an unshaded 1pt separator between two adjacent fences; its own space below is the gap", () => {
+    const { requests, phase1 } = run("```\na\nb\n```\n\n```\nc\nd\n```");
+    expect(inserted(requests)).toBe("a\nb\n\nc\nd");
+    expect(lines(requests).map((l) => l.text)).toEqual(["a", "b", "c", "d"]);
+    expect(lines(requests).every((l) => l.above === 0 && l.below === 0)).toBe(true);
+    const sep = paragraphStyles(requests).find((s) => s.range?.startIndex === 5)!;
+    expect(sep.paragraphStyle).toEqual({
+      spaceAbove: { magnitude: 0, unit: "PT" },
+      lineSpacing: 100,
+    });
+    expect(sep.fields).toBe("spaceAbove,lineSpacing"); // space below: the named style's
+    expect(requests.find((r) => r.updateTextStyle?.textStyle?.fontSize)?.updateTextStyle).toEqual({
+      range: { startIndex: 5, endIndex: 6, tabId: TAB },
+      textStyle: { fontSize: { magnitude: 1, unit: "PT" } },
+      fields: "fontSize",
+    });
+    expect(phase1.blocks).toBe(4); // the separator isn't content
   });
 
-  it("ends the block before a list; the list is not shaded", () => {
-    const { requests } = run("```\na\nb\n```\n\n- item");
-    expect(lines(requests).map((l) => l.text)).toEqual(["a", "b"]);
-    expect(lines(requests).at(-1)?.below).toBeUndefined();
-    expect(requests.some((r) => r.createParagraphBullets)).toBe(true);
+  it("gives a list below a block the gap, and a heading its own space above", () => {
+    const list = run("```\na\n```\n\n- item", withGap).requests;
+    expect(aboveOf(list, "item")).toBe(12);
+    expect(list.some((r) => r.createParagraphBullets)).toBe(true);
+    const heading = run("intro\n\n```\na\n```\n\n## Next", withGap).requests;
+    expect(aboveOf(heading, "Next")).toBeUndefined();
   });
 
-  it("ends the block before a table, and puts the merged line's newline back in monospace", () => {
+  it("keeps the last line's space below above a table, and its newline monospace after the merge", () => {
     const { requests } = run("```\na\n\n```\n\n| h |\n| - |\n| v |");
     // "a\n" + "" (the blank last line), then the paragraph the table precedes.
     expect(inserted(requests)).toBe("a\n\n");
     expect(lines(requests).map((l) => [l.text, l.below])).toEqual([
       ["a", 0],
-      ["\n", undefined],
+      ["\n", undefined], // a table has no top margin; this space renders unshaded (observed)
     ]);
     const i = requests.findIndex((r) => r.insertTable);
     expect(requests[i].insertTable?.location?.index).toBe(4);
@@ -896,6 +907,14 @@ describe("markdown-to-doc: code blocks (specs/behaviors/markdown-to-doc.md § Co
         fields: "weightedFontFamily",
       },
     });
+  });
+
+  it("gives the first line under a table the table gap, which renders unshaded (observed)", () => {
+    const { requests } = run("| h |\n| - |\n| v |\n\n```\na\nb\n```", withGap);
+    expect(lines(requests)).toEqual([
+      { text: "a", above: 12, below: 0 },
+      { text: "b", ...flush },
+    ]);
   });
 
   it("clears shading and line spacing inherited by inserted text and by table cells", () => {
@@ -939,11 +958,28 @@ describe("markdown-to-doc: code blocks (specs/behaviors/markdown-to-doc.md § Co
       atTop: false,
     });
     expect(requests[0].insertText).toEqual({ location: { index: 9, tabId: TAB }, text: "\na\nb" });
-    expect(lines(requests).map((l) => [l.above, l.below])).toEqual([
-      [undefined, 0],
-      [0, undefined],
-    ]);
+    // (`lines` reads text from index 1; here only the spacing and the ranges matter.)
+    expect(lines(requests).map(({ above, below }) => ({ above, below }))).toEqual([flush, flush]);
     expect(paragraphStyles(requests).map((s) => s.range?.startIndex)).toEqual([10, 12]);
+  });
+
+  it("appended below a block: a paragraph opens with the gap, a block behind a separator", () => {
+    const below: Placement = {
+      tabId: TAB,
+      base: 10,
+      emptyTab: false,
+      atTop: false,
+      tableGapPt: 12,
+      belowShaded: true,
+    };
+    const at = (requests: docs_v1.Schema$Request[], index: number) =>
+      paragraphStyles(requests).find((s) => s.range?.startIndex === index)?.paragraphStyle;
+    const para = run("next", below).requests;
+    expect(at(para, 10)?.spaceAbove).toEqual({ magnitude: 12, unit: "PT" });
+    const code = run("```\nx\n```", below).requests;
+    expect(code[0].insertText?.text).toBe("\n\nx"); // the separator, then the line
+    expect(at(code, 10)).toEqual({ spaceAbove: { magnitude: 0, unit: "PT" }, lineSpacing: 100 });
+    expect(at(code, 11)?.shading).toEqual(shading);
   });
 
   it("shades a block inside a quote on top of the quote's indents", () => {

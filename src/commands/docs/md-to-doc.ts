@@ -71,6 +71,11 @@ export interface ParagraphBlock {
    * a block: shaded, no gap between lines. Unset inside a list item.
    */
   codeBlock?: number;
+  /**
+   * The empty paragraph between two adjacent code blocks: unshaded, 1pt, its
+   * own space below the gap their shading would otherwise fill (§ Code blocks).
+   */
+  separator?: boolean;
   /** An empty paragraph with a bottom border, standing in for `---`. */
   rule?: boolean;
   /** Two or more rules in a row: an empty paragraph that becomes a page break (§ Page breaks). */
@@ -648,6 +653,12 @@ export interface Placement {
    * A Docs table has no bottom margin of its own.
    */
   tableGapPt?: number;
+  /**
+   * The content above the insertion point ends in a shaded paragraph (an
+   * append below a code block): the first paragraph written is spaced as one
+   * below a block.
+   */
+  belowShaded?: boolean;
 }
 
 /** Docs' default NORMAL_TEXT space-below, used when the tab's named style isn't known. */
@@ -748,6 +759,20 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
   if (blocks.length && blocks[blocks.length - 1].kind === "table") {
     blocks = [...blocks, { kind: "paragraph", inline: { runs: [], images: [], footnotes: [] } }];
   }
+  // Two code blocks in a row get a separator: shading fills a shaded line's
+  // space above when the line above is shaded too (observed), so the gap
+  // between them has to belong to an unshaded paragraph (§ Code blocks).
+  const BELOW = -1; // the code block above an append
+  let above: number | undefined = placement.belowShaded ? BELOW : undefined;
+  blocks = blocks.flatMap((b) => {
+    const id = b.kind === "paragraph" ? b.codeBlock : undefined;
+    const out: Block[] = [];
+    if (id !== undefined && above !== undefined && above !== id) {
+      out.push({ kind: "paragraph", inline: textInline(""), separator: true });
+    }
+    above = id;
+    return [...out, b];
+  });
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i];
     if (block.kind === "table") {
@@ -824,15 +849,31 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
     // The paragraph under a table gets the body's normal gap (a table has no
     // bottom margin); a heading already carries its own. The top-of-tab rule
     // doesn't apply to it — the table opens the tab, not this paragraph.
+    const gap = { magnitude: placement.tableGapPt ?? DEFAULT_TABLE_GAP_PT, unit: "PT" };
+    const block = p.block.codeBlock;
+    const prevBlock =
+      i === 0 ? (placement.belowShaded ? BELOW : undefined) : paragraphs[i - 1].block.codeBlock;
     if (p.followsTable) {
       if (!p.block.heading) {
-        style.spaceAbove = { magnitude: placement.tableGapPt ?? DEFAULT_TABLE_GAP_PT, unit: "PT" };
+        style.spaceAbove = gap;
         fields.push("spaceAbove");
       }
     } else if (
-      // Inside a code block every line after the first sits flush on the one above.
-      (p.block.codeBlock !== undefined &&
-        paragraphs[i - 1]?.block.codeBlock === p.block.codeBlock) ||
+      // Below a code block, the gap is this paragraph's space above, which the
+      // block's shading doesn't fill; a heading's own space above already is one.
+      // A second block directly under a first opens with the gap the same way.
+      prevBlock !== undefined &&
+      prevBlock !== block &&
+      !p.block.heading &&
+      !p.block.separator
+    ) {
+      style.spaceAbove = gap;
+      fields.push("spaceAbove");
+    } else if (
+      // A code line never carries space above inside its band; the gap above a
+      // block is the paragraph above's own space below — a separator's too.
+      block !== undefined ||
+      p.block.separator ||
       (i === 0 && placement.atTop) ||
       // The first paragraph of a page, and a heading directly under a heading,
       // start flush: the editor shows space-above at a page's top, and a
@@ -843,14 +884,28 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
       style.spaceAbove = { magnitude: 0, unit: "PT" };
       fields.push("spaceAbove");
     }
-    // A code block: shaded, single-spaced, and no space below any line but the
-    // last, which keeps its named style's so the block is set off like one
-    // paragraph (specs/behaviors/markdown-to-doc.md § Code blocks).
-    if (p.block.codeBlock !== undefined) {
+    // A code block: shaded, single-spaced, and no space below any line, so the
+    // band ends flush with its last line (specs/behaviors/markdown-to-doc.md
+    // § Code blocks). Above a table the last line keeps its named style's
+    // space below: a table has no top margin, and that space renders unshaded.
+    // A separator takes almost no room of its own: a 1pt line, and its named
+    // style's space below — the gap, unshaded, and following the tab's style.
+    if (p.block.separator) {
+      style.lineSpacing = 100;
+      fields.push("lineSpacing");
+      requests.push({
+        updateTextStyle: {
+          range: { startIndex: p.start, endIndex: p.start + 1, tabId },
+          textStyle: { fontSize: { magnitude: 1, unit: "PT" } },
+          fields: "fontSize",
+        },
+      });
+    }
+    if (block !== undefined) {
       style.shading = { backgroundColor: { color: { rgbColor: CODE_BLOCK_SHADING } } };
       style.lineSpacing = 100;
       fields.push("shading", "lineSpacing");
-      if (paragraphs[i + 1]?.block.codeBlock === p.block.codeBlock) {
+      if (!paragraphs[i + 1]?.followsTable) {
         style.spaceBelow = { magnitude: 0, unit: "PT" };
         fields.push("spaceBelow");
       }
@@ -1025,7 +1080,7 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
   return {
     requests,
     chars: body.length,
-    blocks: paragraphs.length + tables.length,
+    blocks: paragraphs.filter((p) => !p.block.separator).length + tables.length,
     footnoteRequestIndices,
     tables: tables.map((t) => t.block),
     footnotes,

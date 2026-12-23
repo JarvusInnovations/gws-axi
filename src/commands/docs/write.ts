@@ -267,6 +267,8 @@ export function readSource(flags: WriteFlags): Promise<string | undefined> {
 export interface TabTarget extends TabInfo {
   /** The tab body's end index (2 for an empty tab; unknown on a properties-only read). */
   end: number;
+  /** The tab's last paragraph is shaded (a code block ends it): an append opens with the gap. */
+  endsShaded?: boolean;
   /** The tab's NORMAL_TEXT space-above / space-below, in points; the latter is the gap under a table. */
   spaceAbovePt?: number;
   spaceBelowPt?: number;
@@ -294,13 +296,14 @@ const stateFields = (withBodies: boolean) => {
   const styles =
     "namedStyles(styles(namedStyleType,paragraphStyle(spaceAbove,spaceBelow),textStyle(fontSize,weightedFontFamily)))";
   const tab = withBodies
-    ? `${TAB_PROPERTIES_MASK},documentTab(body(content(endIndex)),${styles},documentStyle(pageSize,marginLeft,marginRight))`
+    ? `${TAB_PROPERTIES_MASK},documentTab(body(content(endIndex,paragraph(paragraphStyle(shading)))),${styles},documentStyle(pageSize,marginLeft,marginRight))`
     : `${TAB_PROPERTIES_MASK},documentTab(${styles})`;
   return `documentId,title,revisionId,tabs(${tab},childTabs(${tab},childTabs(${tab})))`;
 };
 
 function tabTargets(tabs: docs_v1.Schema$Tab[] | undefined): TabTarget[] {
   const ends = new Map<string, number>();
+  const shadedEnds = new Set<string>();
   const gaps = new Map<string, number>();
   const aboves = new Map<string, number>();
   const styled = new Set<string>();
@@ -311,6 +314,9 @@ function tabTargets(tabs: docs_v1.Schema$Tab[] | undefined): TabTarget[] {
       const id = tab.tabProperties?.tabId ?? "";
       const content = tab.documentTab?.body?.content ?? [];
       ends.set(id, content[content.length - 1]?.endIndex ?? 2);
+      if (content[content.length - 1]?.paragraph?.paragraphStyle?.shading?.backgroundColor?.color) {
+        shadedEnds.add(id);
+      }
       const normal = tab.documentTab?.namedStyles?.styles?.find(
         (s) => s.namedStyleType === "NORMAL_TEXT",
       );
@@ -336,6 +342,7 @@ function tabTargets(tabs: docs_v1.Schema$Tab[] | undefined): TabTarget[] {
   return flattenTabInfos(tabs).map((info) => ({
     ...info,
     end: ends.get(info.id) ?? 2,
+    endsShaded: shadedEnds.has(info.id),
     spaceAbovePt: aboves.get(info.id),
     spaceBelowPt: gaps.get(info.id),
     normalStyleRead: styled.has(info.id),
@@ -553,6 +560,7 @@ export function tabWriteRequests(
     emptyTab: boolean;
     atTop: boolean;
     tableGapPt?: number;
+    belowShaded?: boolean;
   };
   spacingSet: boolean;
 } {
@@ -567,6 +575,7 @@ export function tabWriteRequests(
     emptyTab: mode === "replace" || emptyTab,
     atTop: mode === "replace" || emptyTab,
     tableGapPt: tab.spaceBelowPt,
+    belowShaded: mode === "append" && !emptyTab && !!tab.endsShaded,
   };
   const phase1 = phase1Requests(parsed.blocks, placement);
   const requests: docs_v1.Schema$Request[] = [];

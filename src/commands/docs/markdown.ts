@@ -167,8 +167,10 @@ function isExplicitZero(d: docs_v1.Schema$Dimension | undefined): boolean {
 /**
  * Which body elements belong to which fenced block (specs/behaviors/markdown-to-doc.md
  * § Code blocks): a run of code lines and blank code lines, less any unshaded
- * blanks at its edges, split after a shaded line whose space below is not an
- * explicit 0pt — the last line of a block the writer wrote.
+ * blanks at its edges, and split after a shaded line whose space below is not an
+ * explicit 0pt (a block's last line, as an earlier writer left it). Today's
+ * writer separates two blocks with an unshaded empty paragraph, which is not a
+ * code line, so the run ends there.
  */
 function codeBlocks(content: StructuralElement[]): Map<number, number> {
   const out = new Map<number, number>();
@@ -196,8 +198,11 @@ function codeBlocks(content: StructuralElement[]): Map<number, number> {
     if (first <= last) {
       block++;
       for (let k = first; k <= last; k++) {
-        out.set(k, block);
         const p = content[k].paragraph!;
+        out.set(k, block);
+        // The writer now puts an unshaded separator between two blocks, which
+        // ends the run; a block written before that ends at a shaded line with
+        // space below (its last line, then), so split there too.
         if (k < last && isShaded(p) && !isExplicitZero(p.paragraphStyle?.spaceBelow)) block++;
       }
     }
