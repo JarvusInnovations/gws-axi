@@ -37,6 +37,7 @@ import {
   sheetsInsertColsCommand,
   sheetsInsertRowsCommand,
 } from "./sheets/dimensions.js";
+import { CHARTS_FLAGS, CHARTS_HELP, sheetsChartsCommand } from "./sheets/charts.js";
 import { QUERY_FLAGS, QUERY_HELP, sheetsQueryCommand } from "./sheets/query.js";
 import { READ_FLAGS, READ_HELP, sheetsReadCommand } from "./sheets/read.js";
 import {
@@ -201,6 +202,14 @@ export const SUBCOMMANDS: SheetsSubcommand[] = [
     help: TABS_DELETE_HELP,
     handler: sheetsTabsDeleteCommand,
   },
+  // Read-only (specs/commands/sheets-charts.md).
+  {
+    name: "charts",
+    mutation: false,
+    flags: CHARTS_FLAGS,
+    help: CHARTS_HELP,
+    handler: sheetsChartsCommand,
+  },
   {
     name: "insert-rows",
     mutation: true,
@@ -282,6 +291,7 @@ ${renderAlternatives(SUBCOMMANDS)}subcommand help:
                                    comment-resolve to answer and close a thread)
   gws-axi sheets note --help       for setting or clearing one cell's note
   gws-axi sheets tabs --help       for listing, moving, renaming, hiding, freezing, deleting tabs
+  gws-axi sheets charts --help     for the charts a spreadsheet has and the cells each reads
 examples:
   gws-axi sheets read 1AbC...
   gws-axi sheets read 1AbC... --tab Costs --range A1:D50
@@ -293,6 +303,7 @@ examples:
   gws-axi sheets create --title "Q4 Tracker" costs.csv --header --account you@example.com
   gws-axi sheets comments 1AbC...
   gws-axi sheets tabs update 1AbC... Archive --first --freeze-rows 1 --account you@example.com
+  gws-axi sheets charts 1AbC... --tab Costs
 `;
 
 export async function sheetsCommand(args: string[]): Promise<string> {

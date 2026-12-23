@@ -24,7 +24,7 @@ Designed for use by AI agents. Every response is structured, every error names a
   - [Docs](#docs) · [Reading](#reading-docs) · [Writing Markdown](#writing-markdown) · [Tabs](#tabs) · [Editing in place](#editing-in-place)
   - [Drive](#drive)
   - [Slides](#slides)
-  - [Sheets](#sheets) · [Reading](#reading-sheets) · [Querying](#querying-a-sheet) · [Writing values](#writing-values) · [Rows and columns](#rows-and-columns) · [Notes](#cell-notes) · [Tabs](#sheet-tabs)
+  - [Sheets](#sheets) · [Reading](#reading-sheets) · [Querying](#querying-a-sheet) · [Writing values](#writing-values) · [Rows and columns](#rows-and-columns) · [Notes](#cell-notes) · [Tabs](#sheet-tabs) · [Charts](#charts)
   - [Chat](#chat)
 - [Known issues & roadmap](#known-issues--roadmap)
 - [Design docs](#design-docs)
@@ -41,7 +41,7 @@ Read coverage is complete across all seven services; write coverage is rolling o
 | **Docs** | ✅ read · find · comments · download · revisions · diff · tabs | ✅ create · write · append · replace-text · edit-cell · tabs update/delete · comment-add · comment-reply · comment-resolve &nbsp;·&nbsp; 🚧 insert-text · delete-range · style-text · style-paragraph · insert-table |
 | **Drive** | ✅ ls · get · search · permissions · download · revisions · activity | ✅ upload · mkdir · rename · move · trash · untrash · share · unshare &nbsp;·&nbsp; 🚧 create · copy &nbsp;·&nbsp; ✋ permanent delete |
 | **Slides** | ✅ get · page · summarize · comments | ✅ skip · unskip · comment-add · comment-reply · comment-resolve &nbsp;·&nbsp; 🚧 create · update |
-| **Sheets** | ✅ read · query · cell · comments · tabs | ✅ update · append · clear · create · add-tab · note · tabs update · tabs delete · insert-rows / insert-cols · delete-rows / delete-cols · comment-add · comment-reply · comment-resolve |
+| **Sheets** | ✅ read · query · cell · comments · tabs · charts | ✅ update · append · clear · create · add-tab · note · tabs update · tabs delete · insert-rows / insert-cols · delete-rows / delete-cols · comment-add · comment-reply · comment-resolve |
 | **Chat** | ✅ spaces · messages · search · members · download · wait · watch | ✅ send · react · unreact · mark-read · mark-unread |
 
 <sub>✅ shipped · 🚧 planned · ✋ out of scope by design</sub>
@@ -556,6 +556,18 @@ gws-axi sheets tabs delete <id> Archive --account <email>                       
 ```
 
 `tabs update` sends only what differs (`action: unchanged` otherwise) and prints an undo line. `tabs delete` records how many populated cells the tab held and reports, with a fix line each, the formulas on other tabs it broke; the content stays in version history.
+
+#### Charts
+
+`sheets charts` lists every chart in a spreadsheet, embedded on a tab or on a chart sheet of its own: its kind in plain words (`stacked column`, `donut`, `line`), the tab it sits on, its anchor cell, and the cells it reads, tab-qualified. Pass a chart's id for its series with their header text, axis titles, legend, stacking and position. `sheets tabs` shows a `charts` count per tab when any tab has one, and `sheets read` says when the tab you read has charts.
+
+```bash
+gws-axi sheets charts <id>                    # every chart: id, title, type, tab, anchor, source ranges
+gws-axi sheets charts <id> --tab Costs        # only the charts sitting on that tab
+gws-axi sheets charts <id> <chartId>          # one chart: series + header text, axes, legend, position
+```
+
+<sub>Read-only: there is no chart write verb yet. Basic and pie charts are decoded; other kinds (treemap, histogram, …) show their kind and source ranges. A chart whose source sheet was deleted shows `source: none`, because Sheets empties its ranges.</sub>
 
 ### Chat
 

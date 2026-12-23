@@ -171,6 +171,8 @@ export interface SheetRow {
   frozenCols?: number;
   rows?: number;
   cols?: number;
+  /** Charts overlaid on a grid sheet (specs/commands/sheets-charts.md). */
+  charts?: number;
   // Assignable to renderList's Record<string, unknown> row type.
   [key: string]: unknown;
 }
@@ -211,8 +213,15 @@ const SHEET_LIST_SCHEMA: FieldDef[] = [
   computed("frozen_cols", (s) => s.frozenCols),
 ];
 
-export function renderSheetList(sheets: SheetRow[]): string {
-  return renderList("tabs", sheets, SHEET_LIST_SCHEMA);
+/**
+ * The listing; `charts` adds a count column per grid sheet, which `sheets tabs`
+ * asks for only when some grid sheet has a chart (specs/commands/sheets-tabs.md).
+ */
+export function renderSheetList(sheets: SheetRow[], opts: { charts?: boolean } = {}): string {
+  const schema = opts.charts
+    ? [...SHEET_LIST_SCHEMA, computed("charts", (s) => (s.kind === "grid" ? (s.charts ?? 0) : ""))]
+    : SHEET_LIST_SCHEMA;
+  return renderList("tabs", sheets, schema);
 }
 
 function sheetView(s: SheetRow): Record<string, unknown> {
@@ -231,7 +240,7 @@ function sheetView(s: SheetRow): Record<string, unknown> {
 }
 
 const SHEET_FIELDS =
-  "spreadsheetId,properties(title,locale),sheets(properties(sheetId,title,index,sheetType,hidden,gridProperties(rowCount,columnCount,frozenRowCount,frozenColumnCount)))";
+  "spreadsheetId,properties(title,locale),sheets(properties(sheetId,title,index,sheetType,hidden,gridProperties(rowCount,columnCount,frozenRowCount,frozenColumnCount)),charts(chartId))";
 
 export interface SheetState {
   meta: SpreadsheetMeta;
@@ -245,19 +254,40 @@ export async function fetchSheets(
   account: string,
   spreadsheetId: string,
 ): Promise<SheetState> {
-  let data: sheets_v4.Schema$Spreadsheet;
+  return sheetState(await getSpreadsheet(api, account, spreadsheetId, SHEET_FIELDS), spreadsheetId);
+}
+
+/** One `spreadsheets.get` under `fields`, with the group's not-found translation. */
+export async function getSpreadsheet(
+  api: sheets_v4.Sheets,
+  account: string,
+  spreadsheetId: string,
+  fields: string,
+): Promise<sheets_v4.Schema$Spreadsheet> {
   try {
-    const res = await api.spreadsheets.get({ spreadsheetId, fields: SHEET_FIELDS });
-    data = res.data;
+    const res = await api.spreadsheets.get({ spreadsheetId, fields });
+    return res.data;
   } catch (err) {
     const translated = translateGoogleError(err, { account, operation: "sheets.spreadsheets.get" });
     if (translated.code === "NOT_FOUND") throw spreadsheetNotFound(spreadsheetId, account);
     throw translated;
   }
-  const props = (data.sheets ?? [])
-    .map((s) => s.properties)
-    .filter((p): p is sheets_v4.Schema$SheetProperties => !!p);
-  const sheets = props.map(toSheetRow).sort((a, b) => a.index - b.index);
+}
+
+/** The state a properties read describes (each grid sheet's chart count when fetched). */
+export function sheetState(data: sheets_v4.Schema$Spreadsheet, spreadsheetId: string): SheetState {
+  const withProps = (data.sheets ?? []).filter(
+    (s): s is sheets_v4.Schema$Sheet & { properties: sheets_v4.Schema$SheetProperties } =>
+      !!s.properties,
+  );
+  const props = withProps.map((s) => s.properties);
+  const sheets = withProps
+    .map((s) => {
+      const row = toSheetRow(s.properties);
+      if (row.kind === "grid") row.charts = s.charts?.length ?? 0;
+      return row;
+    })
+    .sort((a, b) => a.index - b.index);
   return {
     meta: {
       id: data.spreadsheetId ?? spreadsheetId,
@@ -377,12 +407,14 @@ export async function sheetsTabsCommand(account: string, args: string[]): Promis
   const api = await sheetsClient(account);
   const state = await fetchSheets(api, account, spreadsheetId);
   const id = state.meta.id;
+  const anyCharts = state.sheets.some((s) => (s.charts ?? 0) > 0);
   return joinBlocks(
     renderObject({ account }),
     renderObject({ spreadsheet: { id, title: state.meta.title } }),
-    renderSheetList(state.sheets),
+    renderSheetList(state.sheets, { charts: anyCharts }),
     renderHelp([
       `Run \`gws-axi sheets read ${id} --tab <title>\` to read one`,
+      ...(anyCharts ? [`Run \`gws-axi sheets charts ${id}\` to see what each chart plots`] : []),
       `Run \`gws-axi sheets tabs update ${id} <tab> --first|--title "<title>"|--hide|--freeze-rows 1${acct(account)}\` to move, rename, hide or freeze a tab`,
       `Run \`gws-axi sheets tabs delete ${id} <tab>${acct(account)}\` to delete one`,
     ]),
