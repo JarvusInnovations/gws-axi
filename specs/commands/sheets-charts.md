@@ -11,14 +11,16 @@ Before this an agent could see that a chart sheet existed (`sheets tabs`, `kind:
 not what any chart showed, and charts embedded on a grid tab were invisible. An agent editing
 a tab's values needs to know when a chart reads those cells.
 
-Read-only. No new scope: `spreadsheets.get` (and, for header text in the detail view, one
-`values.batchGet`) under the `spreadsheets` grant.
+A read. No new scope: `spreadsheets.get` (and, for header text in the detail view, one
+`values.batchGet`) under the `spreadsheets` grant. Charts are written by `chart-add`,
+`chart-update`, `chart-move` and `chart-remove` ([sheets-charts-write.md](sheets-charts-write.md)),
+which confirm every write through this command's code.
 
 ## Invocation
 
 ```
 gws-axi sheets charts <spreadsheetId> [--tab <name|gid>]
-gws-axi sheets charts <spreadsheetId> <chart-id>
+gws-axi sheets charts <spreadsheetId> <chart-id> [--json-out[=<path>]]
 ```
 
 - `--tab` — only the charts that sit on this tab: charts overlaid on a grid tab, or the one
@@ -27,6 +29,12 @@ gws-axi sheets charts <spreadsheetId> <chart-id>
   listing every sheet. It filters by where the chart sits, not by the cells it reads.
 - `<chart-id>` — the numeric `chartId` from the listing. With `--tab` the chart must sit on that
   tab (else `CHART_NOT_FOUND`).
+- `--json-out[=<path>]` — detail only: also write the chart as `{chartId, position, spec}`,
+  with the raw `spec` exactly as the API returned it, to a file (the export-file contract,
+  [api/conventions.md § Export files](../api/conventions.md#export-files), with one record
+  instead of rows: `wrote: <path> (chart <id>)`). That file is what `chart-add --spec` and
+  `chart-update --spec` take, so a chart is read, edited and written back. On the listing it
+  is a `VALIDATION_ERROR` naming the detail form.
 
 ## Upstream behavior relied on
 
@@ -104,7 +112,7 @@ charts[3]{id,title,type,tab,anchor,source}:
   1292388310,Sales trend,line,Chart1 (chart sheet),"","Data!A1:A4+Data!A5:A7, Data!B1:B4+Data!B5:B7"
 help[2]:
   Run `gws-axi sheets charts 1AbC… <chart-id>` for one chart's series, header text, axes, legend and position
-  Charts are read-only in gws-axi; create or change them in the Sheets editor
+  Run `gws-axi sheets chart-add 1AbC… --type column --domain <tab!range> --series <tab!range>` to add a chart
 ```
 
 With `--tab`, `spreadsheet{}` also carries `tab`. No charts: `count: 0` and the canonical
@@ -142,10 +150,11 @@ data[3]{role,range,header}:
 axes[2]{position,title}:
   bottom,Month
   left,USD
-help[3]:
+help[4]:
   Header text is read from the first 1 row(s) of each range (one values.batchGet)
   Run `gws-axi sheets read 1AbC… --tab Data --range A1:C7` to read the cells it plots
-  Charts are read-only in gws-axi; create or change them in the Sheets editor
+  Run `gws-axi sheets chart-update 1AbC… 327883329 --title "…"` to change it (chart-move to move it, chart-remove to delete it)
+  Run `gws-axi sheets charts 1AbC… 327883329 --json-out` to save its raw spec for chart-update --spec
 ```
 
 - `subtitle` only when set; `legend` from `legendPosition` in words (`bottom`, `right`,
@@ -164,13 +173,14 @@ help[3]:
 - `help[]` — the header-read line when a read was made; a `sheets read` line for the first
   range's cells when its tab exists (the bounding range of every source on that tab); the
   not-decoded line for other kinds; the deleted-sheet and no-source lines when they apply; the
-  read-only line. A chart with no ranges renders `data[]` rows with range `none`.
+  `chart-update` line and, without `--json-out`, the `--json-out` line (with it, a
+  `chart-update --spec <path>` line). A chart with no ranges renders `data[]` rows with range `none`.
 
 ## Errors
 
 | Code | When |
 | --- | --- |
-| `VALIDATION_ERROR` | Missing spreadsheet id; a chart id that is not a non-negative integer; an extra argument |
+| `VALIDATION_ERROR` | Missing spreadsheet id; a chart id that is not a non-negative integer; an extra argument; `--json-out` without a chart id |
 | `SPREADSHEET_NOT_FOUND` | As `sheets read` |
 | `TAB_NOT_FOUND` | `--tab` names no sheet; lists every sheet (grid and chart) |
 | `CHART_NOT_FOUND` | No chart has that id (or none on the `--tab`); suggests the listing command, and names the ids on the spreadsheet (up to 20) |
@@ -196,9 +206,8 @@ All Google failures pass through `translateGoogleError`.
 
 ## Out of scope
 
-- **Writing charts** — creating, editing, moving or deleting a chart (`addChart`,
-  `updateChartSpec`, `updateEmbeddedObjectPosition`, `deleteEmbeddedObject`) is out of scope
-  here and tracked by issue 138. There is no chart write verb.
+- **Writing charts** — creating, editing, moving or deleting a chart is the write verbs'
+  job ([sheets-charts-write.md](sheets-charts-write.md)); this command never writes.
 - **Rendering** a chart (an image or the plotted values): the cells are what `sheets read`
   shows.
 - Chart styling, and the non-basic kinds' settings (see § Not decoded).
@@ -208,7 +217,7 @@ All Google failures pass through `translateGoogleError`.
 **Inherited:**
 
 - [read-only-stays-read-only](../principles.md#read-only-stays-read-only) — one
-  `spreadsheets.get` and at most one `values.batchGet`; no write verb.
+  `spreadsheets.get` and at most one `values.batchGet`; it never writes.
 - [minimal-default-schemas](../principles.md#minimal-default-schemas) — the listing is six
   short columns; series, axes and legend are in the detail view, and `sheets read` carries one
   help line rather than chart data.
