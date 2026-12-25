@@ -6,6 +6,7 @@ import {
   type docs_v1,
   type drive_v3,
   type gmail_v1,
+  type meet_v2,
   type people_v1,
   type sheets_v4,
   type slides_v1,
@@ -66,6 +67,11 @@ export async function sheetsClient(email: string): Promise<sheets_v4.Sheets> {
 export async function chatClient(email: string): Promise<chat_v1.Chat> {
   const auth = await oauthClientForAccount(email);
   return google.chat({ version: "v1", auth });
+}
+
+export async function meetClient(email: string): Promise<meet_v2.Meet> {
+  const auth = await oauthClientForAccount(email);
+  return google.meet({ version: "v2", auth });
 }
 
 /** Not a service of its own — backs the shared people resolver (people.ts). */

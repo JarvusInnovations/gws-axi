@@ -5,6 +5,7 @@ import { SUBCOMMANDS as chat } from "./chat.js";
 import { SUBCOMMANDS as docs } from "./docs.js";
 import { SUBCOMMANDS as drive } from "./drive.js";
 import { SUBCOMMANDS as gmail } from "./gmail.js";
+import { SUBCOMMANDS as meet } from "./meet.js";
 import { SUBCOMMANDS as sheets } from "./sheets.js";
 import { SUBCOMMANDS as slides } from "./slides.js";
 import { checkFlags, type FlagSpec } from "../util/flags.js";
@@ -22,7 +23,16 @@ interface Sub {
   flags?: FlagSpec | "self";
 }
 
-const SERVICES: Record<string, Sub[]> = { calendar, chat, docs, drive, gmail, sheets, slides };
+const SERVICES: Record<string, Sub[]> = {
+  calendar,
+  chat,
+  docs,
+  drive,
+  gmail,
+  meet,
+  sheets,
+  slides,
+};
 
 /** Flags a help text documents: `--name` at the start of an indented line. */
 function documentedFlags(help: string): Set<string> {
