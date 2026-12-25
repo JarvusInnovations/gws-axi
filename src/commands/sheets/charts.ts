@@ -2,7 +2,8 @@ import { AxiError } from "axi-sdk-js";
 import type { sheets_v4 } from "googleapis";
 import { sheetsClient, translateGoogleError } from "../../google/client.js";
 import { field, joinBlocks, renderHelp, renderList, renderObject } from "../../output/index.js";
-import { type FlagSpec, parseArgs } from "../../util/flags.js";
+import { extraArgumentError, type FlagSpec, parseArgs } from "../../util/flags.js";
+import { type ExportOutcome, parseExportRequest, writeExport } from "../../util/export.js";
 import { cellA1, columnLetter, displayTitle, quoteTitle, rectA1, shellArg } from "./shared.js";
 import {
   type SheetRow,
@@ -15,20 +16,25 @@ import {
 
 // ---------------------------------------------------------------------------
 // sheets charts (specs/commands/sheets-charts.md): what charts a spreadsheet
-// has and the cells each one reads. Read-only — writing charts is out of scope.
+// has and the cells each one reads. A read; the write verbs are in
+// chart-write.ts and confirm every write through this file's detail view.
 
 export const CHARTS_HELP = `usage: gws-axi sheets charts <spreadsheetId> [<chart-id>] [--tab <tab>] [flags]
 args[2]:
   <spreadsheetId>      The spreadsheet ID (the portion of the URL after /d/)
   <chart-id>           Optional: one chart's id (from the listing) for its detail
-flags[2]:
+flags[3]:
   --tab <tab>          Only the charts sitting on this tab (title or gid; a chart
                        sheet's own title works too)
+  --json-out[=<path>]  With <chart-id>: also write the chart as {chartId, position,
+                       spec} to a file (bare = a private temp file). That file is
+                       what chart-add/chart-update --spec take
   --account <email>    Account to read with (default: the default account)
 examples:
   gws-axi sheets charts 1AbC...
   gws-axi sheets charts 1AbC... --tab Costs
   gws-axi sheets charts 1AbC... 327883329
+  gws-axi sheets charts 1AbC... 327883329 --json-out=chart.json
 output:
   charts[N]{id,title,type,tab,anchor,source} — every chart: its kind in plain
   words, the tab it sits on (a chart sheet is marked), the overlay's anchor cell,
@@ -39,12 +45,19 @@ notes:
   One spreadsheets.get, no cell data. The detail view of a chart with header rows
   also reads those few header cells (one values.batchGet). Kinds other than basic
   and pie charts show their kind and source ranges only. A range on a deleted
-  sheet shows as [deleted sheet <gid>]. Read-only: there is no chart write verb.
+  sheet shows as [deleted sheet <gid>]. To write charts: chart-add, chart-update,
+  chart-move, chart-remove (each has --help).
 `;
 
-export const CHARTS_FLAGS: FlagSpec = { value: ["--tab"], boolean: [] };
+export const CHARTS_FLAGS: FlagSpec = {
+  value: ["--tab"],
+  boolean: [],
+  optional: ["--json-out"],
+  hints: { "--json": "Use --json-out[=<path>] with a chart id: stdout stays TOON" },
+};
 
-const USAGE = "gws-axi sheets charts <spreadsheetId> [<chart-id>] [--tab <tab>]";
+const USAGE =
+  "gws-axi sheets charts <spreadsheetId> [<chart-id>] [--tab <tab>] [--json-out[=<path>]]";
 
 /** Properties as `sheets tabs` reads them, plus every chart whole (spec is a few KB; no grid). */
 export const CHARTS_FIELDS =
@@ -388,15 +401,24 @@ export function readRange(
 
 function parse(args: string[]) {
   const parsed = parseArgs(args, CHARTS_FLAGS, "sheets charts");
-  const [spreadsheetId, chartArg, extra] = parsed.positionals;
+  const [spreadsheetId, chartArg, ...extra] = parsed.positionals;
   if (!spreadsheetId) {
     throw new AxiError("Missing spreadsheetId argument", "VALIDATION_ERROR", [
       `Usage: ${USAGE}`,
       "The spreadsheetId is the portion of the URL after /d/",
     ]);
   }
-  if (extra !== undefined) {
-    throw new AxiError(`Unexpected argument: ${extra}`, "VALIDATION_ERROR", [`Usage: ${USAGE}`]);
+  if (extra.length > 0) throw extraArgumentError(parsed, extra, `Usage: ${USAGE}`);
+  const exportReq = parseExportRequest(parsed);
+  if (exportReq && chartArg === undefined) {
+    throw new AxiError(
+      "--json-out writes one chart: pass its id (the listing stays on stdout)",
+      "VALIDATION_ERROR",
+      [
+        `Run \`gws-axi sheets charts ${spreadsheetId}\` to list the charts and their ids`,
+        `Then \`gws-axi sheets charts ${spreadsheetId} <chart-id> ${exportReq.flag}${exportReq.path ? `=${shellArg(exportReq.path)}` : ""}\``,
+      ],
+    );
   }
   let chartId: number | undefined;
   if (chartArg !== undefined) {
@@ -412,7 +434,7 @@ function parse(args: string[]) {
     }
     chartId = Number(chartArg);
   }
-  return { spreadsheetId, chartId, tab: parsed.values["--tab"] };
+  return { spreadsheetId, chartId, tab: parsed.values["--tab"], exportReq };
 }
 
 export async function sheetsChartsCommand(account: string, args: string[]): Promise<string> {
@@ -442,12 +464,44 @@ export async function sheetsChartsCommand(account: string, args: string[]): Prom
   if (flags.chartId !== undefined) {
     const chart = charts.find((c) => c.id === flags.chartId);
     if (!chart) throw chartNotFound(id, flags.chartId, collectCharts(data, state), tab);
-    return renderDetail(api, account, id, spreadsheet, chart, titles);
+    let outcome: ExportOutcome | undefined;
+    if (flags.exportReq) {
+      outcome = writeExport(flags.exportReq, "chart", `${JSON.stringify(chartRecord(chart))}\n`, {
+        label: `chart ${chart.id}`,
+      });
+      if (!outcome.ok) process.exitCode = 1;
+    }
+    const detail = await chartDetail(api, account, id, chart, titles);
+    const head: Record<string, unknown> = {};
+    if (outcome?.ok) head.wrote = outcome.wrote;
+    const help = [...detail.help];
+    help.push(
+      `Run \`gws-axi sheets chart-update ${id} ${chart.id} --title "…"\` to change it (chart-move to move it, chart-remove to delete it)`,
+    );
+    if (outcome) {
+      help.push(
+        outcome.ok
+          ? `Run \`gws-axi sheets chart-update ${id} ${chart.id} --spec ${shellArg(outcome.path)}\` after editing its spec`
+          : outcome.helpLine,
+      );
+    } else {
+      help.push(
+        `Run \`gws-axi sheets charts ${id} ${chart.id} --json-out\` to save its raw spec for chart-update --spec`,
+      );
+    }
+    return joinBlocks(
+      renderObject({ account }),
+      renderObject({ spreadsheet }),
+      Object.keys(head).length ? renderObject(head) : "",
+      outcome && !outcome.ok ? renderObject({ export_error: outcome.error }) : "",
+      ...detail.blocks,
+      renderHelp(help),
+    );
   }
   return renderListing(account, id, spreadsheet, charts, titles, tab);
 }
 
-function chartNotFound(
+export function chartNotFound(
   id: string,
   chartId: number,
   all: ChartView[],
@@ -500,7 +554,10 @@ function renderListing(
     );
     return joinBlocks(
       ...blocks,
-      renderHelp([`Run \`gws-axi sheets tabs ${id}\` to list every sheet`]),
+      renderHelp([
+        `Run \`gws-axi sheets tabs ${id}\` to list every sheet`,
+        `Run \`gws-axi sheets chart-add ${id} --type column --domain <tab!range> --series <tab!range>\` to add a chart`,
+      ]),
     );
   }
   const rows = charts.map((c) => ({
@@ -529,19 +586,30 @@ function renderListing(
       `${undecoded} chart(s) of a kind not decoded beyond its kind and source ranges (basic and pie charts are)`,
     );
   }
-  help.push("Charts are read-only in gws-axi; create or change them in the Sheets editor");
+  help.push(
+    `Run \`gws-axi sheets chart-add ${id} --type column --domain <tab!range> --series <tab!range>\` to add a chart`,
+  );
   blocks.push(renderHelp(help));
   return joinBlocks(...blocks);
 }
 
-async function renderDetail(
+/** The chart as `--json-out` and chart-remove's backup write it; `--spec` reads it back. */
+export function chartRecord(chart: ChartView): Record<string, unknown> {
+  return { chartId: chart.id, position: chart.position, spec: chart.spec };
+}
+
+/**
+ * The detail view's blocks (chart{}, data[], axes[]) and its read-side help
+ * lines, shared by `sheets charts <id> <chart-id>` and every chart write's
+ * read-back (specs/commands/sheets-charts-write.md § Output).
+ */
+export async function chartDetail(
   api: sheets_v4.Sheets,
   account: string,
   id: string,
-  spreadsheet: Record<string, unknown>,
   chart: ChartView,
   titles: SheetTitles,
-): Promise<string> {
+): Promise<{ blocks: string[]; help: string[] }> {
   const spec = chart.spec;
   const view: Record<string, unknown> = { id: chart.id, title: chart.title };
   if (chart.subtitle) view.subtitle = chart.subtitle;
@@ -594,11 +662,7 @@ async function renderDetail(
     }
   }
 
-  const blocks = [
-    renderObject({ account }),
-    renderObject({ spreadsheet }),
-    renderObject({ chart: view }),
-  ];
+  const blocks = [renderObject({ chart: view })];
   const dataRows = chart.data.map((item, index) => ({
     role: item.role,
     range: itemText(item, titles),
@@ -634,7 +698,5 @@ async function renderDetail(
       `Run \`gws-axi sheets read ${id} --tab ${shellArg(read.title)}${read.a1 ? ` --range ${read.a1}` : ""}\` to read the cells it plots`,
     );
   }
-  help.push("Charts are read-only in gws-axi; create or change them in the Sheets editor");
-  blocks.push(renderHelp(help));
-  return joinBlocks(...blocks);
+  return { blocks, help };
 }
