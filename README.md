@@ -1,6 +1,6 @@
 # gws-axi
 
-Agent-ergonomic CLI for Google Workspace — Gmail, Calendar, Docs, Drive, Slides, Sheets, and Chat behind a single command, built to the [AXI standard](https://axi.md): [TOON](https://toonformat.dev/)-formatted output, contextual next-step suggestions, idempotent mutations, and multi-account safety by default.
+Agent-ergonomic CLI for Google Workspace — Gmail, Calendar, Docs, Drive, Slides, Sheets, Chat, and Meet behind a single command, built to the [AXI standard](https://axi.md): [TOON](https://toonformat.dev/)-formatted output, contextual next-step suggestions, idempotent mutations, and multi-account safety by default.
 
 Designed for use by AI agents. Every response is structured, every error names a specific fix, and write operations lock to the explicit account when multiple are authenticated — so two agents in parallel sessions can't silently touch the wrong mailbox.
 
@@ -26,13 +26,14 @@ Designed for use by AI agents. Every response is structured, every error names a
   - [Slides](#slides)
   - [Sheets](#sheets) · [Reading](#reading-sheets) · [Querying](#querying-a-sheet) · [Writing values](#writing-values) · [Rows and columns](#rows-and-columns) · [Notes](#cell-notes) · [Tabs](#sheet-tabs) · [Charts](#charts)
   - [Chat](#chat)
+  - [Meet](#meet)
 - [Known issues & roadmap](#known-issues--roadmap)
 - [Design docs](#design-docs)
 - [Contributing](#contributing) · [License](#license)
 
 ## Status
 
-Read coverage is complete across all seven services; write coverage is rolling out service by service.
+Read coverage is complete across all eight services; write coverage is rolling out service by service.
 
 | Service | Reads | Writes |
 | --- | --- | --- |
@@ -43,6 +44,7 @@ Read coverage is complete across all seven services; write coverage is rolling o
 | **Slides** | ✅ get · page · summarize · comments | ✅ skip · unskip · comment-add · comment-reply · comment-resolve &nbsp;·&nbsp; 🚧 create · update |
 | **Sheets** | ✅ read · query · cell · comments · tabs · charts | ✅ update · append · clear · create · add-tab · note · tabs update · tabs delete · insert-rows / insert-cols · delete-rows / delete-cols · comment-add · comment-reply · comment-resolve |
 | **Chat** | ✅ spaces · messages · search · members · download · wait · watch | ✅ send · react · unreact · mark-read · mark-unread |
+| **Meet** | ✅ records · transcript · search · participants · recordings | ✋ read-only by design |
 
 <sub>✅ shipped · 🚧 planned · ✋ out of scope by design</sub>
 
@@ -605,6 +607,32 @@ Conversations are addressed by id (from `chat spaces`) or by `--with <email>` �
 
 <sub>`chat send` posts immediately to **one** conversation and can't be undone from gws-axi. The body is Markdown; mention someone with `@` + their email (`@bob@example.com`) — they must be in the conversation, or nothing is sent. Pass `--request-id` to make a send safe to retry — a second send with the same id posts nothing. `--file <path>` (repeatable, up to 200 MB each) attaches files, and then the text is optional; files are checked before anything is uploaded, and a retry with the same `--request-id` uploads nothing. Sending needs a Chat app configured on your Google Cloud project (Chat API → Configuration); its name appears beside each message. Marking read is conversation-level only: Google's API can't mark a thread read.</sub>
 
+### Meet
+
+Reads Google Meet conference records over the Meet REST API: find a meeting, read its transcript with speakers named, search it, and see who attended. The transcript comes from the API's structured entries, which arrive well before the Docs transcript Meet saves to the organizer's Drive (and arrive when that Doc does not).
+
+```bash
+gws-axi meet records                              # conferences you organized, newest first
+gws-axi meet records --since -7d --live           # --since/--until on start time; --live = still running
+gws-axi meet records --event <calendar-event-id>  # every occurrence of an event's meeting
+gws-axi meet transcript abc-mnop-xyz              # latest conference of a code: speaker + text turns
+gws-axi meet transcript <record> --times          # add each turn's start time
+gws-axi meet transcript <record> --raw            # every entry, start and end to the millisecond
+gws-axi meet transcript <record> --since 14:05 --until 14:20 --times   # clock times on the meeting's day
+gws-axi meet transcript <record> --after <last_entry>   # what was said since the last call
+gws-axi meet transcript <record> --out ./notes/   # whole transcript as Markdown; prints a summary only
+gws-axi meet transcript <record> --json-out       # every entry as JSON beside the preview
+gws-axi meet search <record> budget --context 3   # matching entries with the lines around them
+gws-axi meet participants <record> --sessions     # who attended, joins and leaves, time present
+gws-axi meet recordings <record>                  # Drive file ids of recordings
+```
+
+A meeting is named by a record id (from `meet records`), a meeting code or Meet URL (the latest conference of that code is read, and the others are listed), or `--event <id>` (a one-off event reads the conference nearest its time).
+
+<sub>Known limits, all from Google: Meet lists **only conferences the signed-in account organized**, not meetings you merely attended; conference records and transcript entries are **deleted 30 days** after a conference ends; a transcript exists only if someone **turned on transcription**; and speakers are only as good as sign-in — guests who are not signed in show under the name they typed, phone participants as a redacted number. While transcription is still running, a transcript read is labelled partial, and `--after <last_entry>` fetches what was said since. Google does not document whether entries are served before transcription ends.</sub>
+
+<sub>Meet adds one scope, `meetings.space.readonly` (read-only, Google-classified sensitive), and one API. Existing installs run `gws-axi auth setup` once (it enables the Meet API and keeps you signed in), then each account re-consents with `gws-axi auth login --account <email>`. Until then, `meet` commands say exactly that and make no call.</sub>
+
 ## Known issues & roadmap
 
 - **Gmail `send`**: intentionally unsupported — gws-axi drafts mail but leaves sending to a human in the Gmail UI. See [Gmail](#gmail).
@@ -620,6 +648,7 @@ Conversations are addressed by id (from `chat spaces`) or by `--with <email>` �
 - **Sheets writes** set values, plus tab properties through `sheets tabs`: no formatting, widths, or validation yet. Rows and columns can be inserted and deleted, not moved, resized, hidden or grouped. Tabs can be renamed, moved, hidden, frozen and deleted (`sheets tabs`), but not colored, copied or protected. Sheets exposes no revision id, so the undo is the `written[]` block plus the editor's version history.
 - **Sheets notes**: `sheets note` writes one cell's note per call; there is no batch form. Comments are read with `sheets comments` and written with `sheets comment-add` / `comment-reply` / `comment-resolve` (file-level only: no cell anchoring).
 - **Sheets query** reads one tab per query; the language has no joins. Values in the preview are the sheet's formatted text, and the JSON export holds the raw values.
+- **Meet** is read-only and sees only conferences the account organized, for 30 days. Transcripts read during a meeting are partial; whether the API serves entries before transcription ends is not yet verified live.
 - **Testing-mode tokens** still expire every 7 days *if* you haven't published your OAuth app yet. Run `gws-axi auth publish` for the walkthrough — it covers the single-developer Production flow and removes the expiry once you've re-auth'd each account.
 
 ## Design docs

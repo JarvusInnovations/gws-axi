@@ -52,10 +52,13 @@ Teammates cannot enable an API or change a project setting, so when a gws-axi re
 it falls to you. `gws-axi auth setup` on your own install enables whatever is missing; a teammate
 who hits a disabled API gets an error naming you, not a Console link.
 
-- **APIs**: the Workspace APIs, plus `driveactivity.googleapis.com`, `chat.googleapis.com`, and
-  `people.googleapis.com`.
+- **APIs**: the Workspace APIs, plus `driveactivity.googleapis.com`, `chat.googleapis.com`,
+  `meet.googleapis.com`, and `people.googleapis.com`.
 - **Chat adds a restricted scope.** `chat.messages` is restricted, like `gmail.modify` and
   `drive`, so it counts toward the same verification posture and user cap described above.
+- **Meet adds a sensitive scope**, `meetings.space.readonly` (read-only). Sensitive is a lighter
+  verification tier than restricted, but it is still one more line on the consent screen, and
+  every teammate re-consents once to gain it.
 - **Sending Chat messages needs a Chat app configured** on the project (Chat API →
   Configuration: app name, avatar URL, description). Reading does not. The app name appears
   beside every message any teammate sends, so choose it as something the whole team is happy to
