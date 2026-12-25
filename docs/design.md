@@ -61,22 +61,36 @@ See [shared-client-future.md](shared-client-future.md) for the full rationale. S
 | 6 | Add self as test user | Manual — Console | `setup.json.steps.test_user_added` |
 | 7 | Run OAuth loopback flow | Automatic — browser opens, localhost callback | `~/.config/gws-axi/tokens.json` |
 
-### Required scopes (v1)
+### Required scopes
 
-All requested at login time (single consent screen):
+All requested at login time (single consent screen). The list lives in `src/auth/scopes.ts`;
+this is what it holds today. One representative scope per service:
 
 - `https://www.googleapis.com/auth/gmail.modify`
 - `https://www.googleapis.com/auth/calendar`
 - `https://www.googleapis.com/auth/documents`
 - `https://www.googleapis.com/auth/drive`
 - `https://www.googleapis.com/auth/presentations`
+- `https://www.googleapis.com/auth/spreadsheets`
+- `https://www.googleapis.com/auth/chat.spaces.readonly`
+- `https://www.googleapis.com/auth/meetings.space.readonly` (read-only; Meet has no writes)
 - `openid email profile` (for account identification)
 
-Later we may support incremental authorization (`include_granted_scopes=true`) for just-in-time scope requests, but v1 requests everything up front for simplicity.
+Plus scopes a service's representative scope does not imply, each checked by `doctor` on its
+own: `gmail.settings.basic` (filters), `drive.activity.readonly` (`drive activity`),
+`directory.readonly` (naming people), and `chat.messages`, `chat.memberships.readonly`,
+`chat.users.readstate` (Chat). The APIs enabled are one per service plus the Drive Activity
+and People APIs.
+
+When a release adds a scope, accounts signed in before it get `SCOPE_MISSING` from the
+commands that need it, and `doctor` names them; one `gws-axi auth login --account <email>`
+re-consents (after `gws-axi auth setup` when the release also adds an API, as Meet did).
+
+Later we may support incremental authorization (`include_granted_scopes=true`) for just-in-time scope requests, but today everything is requested up front for simplicity.
 
 ### Testing mode token expiry (known pain point)
 
-OAuth clients in "Testing" publishing status issue refresh tokens that expire after 7 days. Users hit this every week until they push their app to "Production." `gws-axi doctor` surfaces this as a warning; a future `gws-axi auth publish` helper can walk through the self-verification flow (for self-use, single-developer verification is lightweight compared to public distribution).
+OAuth clients in "Testing" publishing status issue refresh tokens that expire after 7 days. Users hit this every week until they push their app to "Production." `gws-axi doctor` surfaces this as a warning, and `gws-axi auth publish` walks through the self-verification flow (for self-use, single-developer verification is lightweight compared to public distribution).
 
 ## Multi-account model
 
@@ -271,42 +285,72 @@ help[2]:
 - `1` — at least one failing check
 - `2` — usage error (bad flag, etc.)
 
-## Command surface (v1)
+## Command surface
 
-Flat top-level service subcommands:
+Flat top-level service subcommands. This section is the overview; each command's behavior is
+specified in `specs/commands/`, and `gws-axi <service> --help` lists what is shipped.
 
 ```
 gws-axi                                      # home view (state + top suggestions)
 gws-axi auth setup                           # progressive setup wizard
 gws-axi auth login [--account <email>]       # run OAuth loopback; add/re-auth an account
+gws-axi auth join                            # sign in with a teammate's shared client
+gws-axi auth publish                         # walk through Testing → Production
 gws-axi auth accounts                        # list authenticated accounts
 gws-axi auth use <email>                     # set default account
 gws-axi auth revoke <email>                  # delete an account's tokens
 gws-axi auth status                          # terse: "ok" or "broken: <reason>"
 gws-axi auth reset [--from N]                # clear state, optionally from step N
 gws-axi doctor                               # comprehensive diagnostic
+gws-axi setup hooks                          # install the SessionStart hook
 gws-axi calendar ... [--account <email>]     # Calendar subcommands
 gws-axi gmail ... [--account <email>]        # Gmail subcommands
 gws-axi docs ... [--account <email>]         # Docs subcommands
 gws-axi drive ... [--account <email>]        # Drive subcommands
 gws-axi slides ... [--account <email>]       # Slides subcommands
+gws-axi sheets ... [--account <email>]       # Sheets subcommands
+gws-axi chat ... [--account <email>]         # Chat subcommands
+gws-axi meet ... [--account <email>]         # Meet subcommands (reads only)
 ```
 
 `--account` (or a `GWS_AXI_ACCOUNT` pin) is required for write operations when 2+ accounts are authenticated; see the Multi-account model section.
 
 ### Per-service surface
 
-Each service subcommand exposes the operations we currently use across the four MCP servers. First-pass command lists (refined during implementation):
+What each service does today (✋ = refused by design, 🚧 = scaffolded, `NOT_IMPLEMENTED`):
 
-**calendar** — list events, get event, create event, update event, delete event, respond to event, list calendars, search events, free/busy
+**calendar** — events, get, calendars, search, freebusy; create, update, delete, respond.
+`create`/`update` attach a Google Meet the way the Calendar UI does (when the account's
+auto-add setting is on and the event has guests), and take `--meet` / `--no-meet` to decide
+it outright.
 
-**gmail** — search, read, send, draft, list labels, modify labels, batch-modify, create label, update label, delete label, create filter, list filters, delete filter, download attachment
+**gmail** — search, read, labels, download; draft (new, reply, revise), modify,
+batch-modify, label-create/update/delete, filter-list/create/delete. ✋ send: gws-axi drafts
+and a human sends.
 
-**docs** — read (markdown), append, insert text, delete range, apply text style, apply paragraph style, insert table, edit table cell, find element, list comments, add comment, reply to comment, resolve comment
+**docs** — read (Markdown), find, comments, download, revisions, diff, tabs; create, write,
+append (Markdown into one tab through gws-axi's own converter: code blocks become shaded,
+single-spaced monospace lines, since the API cannot create native ones), replace-text,
+edit-cell, tabs update/delete, comment-add (anchored with `--quote`), comment-reply,
+comment-resolve. 🚧 insert-text, delete-range, style-*, insert-table.
 
-**drive** — search files, get file, create file, copy file, move file, rename file, delete file, create folder, list folder contents, get file permissions, download file content
+**drive** — search, get, ls, permissions, download, revisions, activity; upload, mkdir,
+rename, move, trash, untrash, share, unshare. 🚧 create, copy. ✋ permanent delete, public
+sharing.
 
-**slides** — create presentation, get presentation, get page, batch update, summarize
+**slides** — get, page, summarize, comments; skip, unskip, comment-add, comment-reply,
+comment-resolve (file-level). 🚧 create, update.
+
+**sheets** — read, query, cell, comments, tabs, charts; update, append, clear, create,
+add-tab, note, tabs update/delete, insert-rows/cols, delete-rows/cols, chart-add,
+chart-update, chart-move, chart-remove, comment-add, comment-reply, comment-resolve
+(file-level).
+
+**chat** — spaces, messages, search, members, download, wait, watch; send (with
+attachments), react, unreact, mark-read, mark-unread. Chat sends because it has no drafts.
+
+**meet** — records, transcript, search, participants, recordings. Reads only, over the Meet
+REST API; it sees conferences the account organized, for the 30 days Google keeps them.
 
 ## Error handling
 
@@ -337,7 +381,6 @@ Token-budget-aware — single-line output in the healthy case.
 
 ## Deferred / future
 
-- `gws-axi auth publish` — walks single-developer verification for pushing own OAuth app to production (eliminates 7-day token expiry)
 - `gws-axi auth mode` — switch between BYO / shared / hybrid (when shared-client shipped)
 - `--all-accounts` merged views (e.g., combined calendar, cross-account search)
 - Admin / directory APIs
