@@ -128,7 +128,7 @@ client.
 
 **Build:**
 
-- [ ] `bun run lint`, `bun run format:check`, `bun run typecheck`, `bun run build`,
+- [x] `bun run lint`, `bun run format:check`, `bun run typecheck`, `bun run build`,
       `bun run test` all pass.
 
 **Owner live checks (step 0):**
