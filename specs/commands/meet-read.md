@@ -78,9 +78,10 @@ When a code or event names several conference records, one is chosen and the cho
   event's window** (`[start − 1h, end + 1h)`). If none did, the latest record overall, with a
   `note` saying no record matched the event's time.
 - Otherwise (a code, or a series' master event) the **latest** record.
-- The header carries `chosen: <rule>` (`only record` · `latest of N` · `nearest the event`),
-  and an `other_records[N]{id,start,duration}` block lists up to five others, newest first,
-  with a `help[]` line to pass a record id to read a different one.
+- When there was a choice, the header carries `chosen: <rule>` (`latest of N` ·
+  `nearest the event`), and an `other_records[N]{id,start,duration}` block lists up to five
+  others, newest first, with a `help[]` line to pass a record id to read a different one. A
+  record named by id, or a code with one record, carries neither.
 
 No visible record for a code or event is `RECORD_NOT_FOUND`, whose message states the organizer
 rule and the 30-day retention (see [Visibility](#visibility)).
@@ -125,8 +126,9 @@ records[3]{id,code,start,duration,transcript}:
   is `in progress`.
 - `transcript` is the latest transcript's state, lowercased (`started`, `ended`,
   `file_generated`), or `none`. When a record holds more than one transcript, the count follows:
-  `ended (2)`. A help line explains the states: `started` means transcription is running and
-  what exists is partial; `ended` means entries are final and the Docs file is not generated yet.
+  `ended (2)`. When any row is `started`, a help line explains the states: `started` means
+  transcription is running and what exists is partial; `ended` means entries are final and the
+  Docs file is not generated yet. The command's `--help` explains them always.
 - `--fields` adds `end`, `recording` (state of the latest recording, or `none`), `participants`
   (count), and `space` (the space id). Each costs one more call per row, which is why none is
   a default.
@@ -154,7 +156,12 @@ Reads a conference's transcript entries and renders them with speakers named.
 
 ```
 account: alice@example.com
-record{id,code,start,end,expires}: r-6c21,abc-mnop-xyz,2026-12-04T14:01:40-05:00,2026-12-04T14:53:55-05:00,2027-01-03T14:53:55-05:00
+record:
+  id: r-6c21
+  code: abc-mnop-xyz
+  start: "2026-12-04T14:01:40-05:00"
+  end: "2026-12-04T14:53:55-05:00"
+  expires: "2027-01-03T14:53:55-05:00"
 chosen: latest of 3
 transcripts[1]{id,state,start,doc}:
   t-01,file_generated,2026-12-04T14:02:05-05:00,1AbCdEfGhIjK
@@ -251,7 +258,11 @@ each with surrounding entries.
 
 ```
 account: alice@example.com
-record{id,code,start,end}: r-6c21,abc-mnop-xyz,2026-12-04T14:01:40-05:00,2026-12-04T14:53:55-05:00
+record:
+  id: r-6c21
+  code: abc-mnop-xyz
+  start: "2026-12-04T14:01:40-05:00"
+  end: "2026-12-04T14:53:55-05:00"
 hits: 2 in 2 passages
 lines[10]{time,speaker,text,hit}:
   14:18:02,Sam Okafor,The parser choked on a new field.,
@@ -275,7 +286,7 @@ lines[10]{time,speaker,text,hit}:
 
 ```
 account: alice@example.com
-record{id,code,start,end}: …
+record: …
 count: 3 (signed_in 2, anonymous 1)
 participants[3]{name,kind,joined,left}:
   Alex Rivera,signed_in,2026-12-04T14:01:40-05:00,2026-12-04T14:53:55-05:00

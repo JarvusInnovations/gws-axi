@@ -83,8 +83,8 @@ examples:
   gws-axi meet transcript abc-mnop-xyz --after t-01/e-117
   gws-axi meet transcript r-6c21 --out ./notes/
 output:
-  A record{id,code,start,end,expires} header, a transcripts[N]{id,state,start,doc}
-  legend, then turns[N]{speaker,text} (consecutive entries by one speaker
+  A record header (id, code, start, end, expires), a
+  transcripts[N]{id,state,start,doc} legend, then turns[N]{speaker,text} (consecutive entries by one speaker
   merged), a speakers[N]{participant,name,kind,words} legend, and last_entry.
 notes:
   Only conferences this account organized are visible, for 30 days after
