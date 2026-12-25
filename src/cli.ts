@@ -33,7 +33,9 @@ examples:
   gws-axi setup hooks
 notes:
   Long results are capped previews. Where one can run past its cap, --json-out[=<path>]
-  or --csv-out[=<path>] writes all of it to a file (sheets read, sheets query).
+  or --csv-out[=<path>] writes all of it to a file (sheets read, sheets query,
+  meet transcript). Writes that are hard to check by eye take --dry-run (the
+  sheets chart-* verbs).
 `;
 
 // Services that have real subcommand dispatchers handle --help themselves
