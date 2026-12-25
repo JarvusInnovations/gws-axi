@@ -27,7 +27,7 @@ Every successful command emits TOON ([principles.md#toon-over-json](../principle
 
 Commands that filter by time take a pair of **range flags** — `--from`/`--to` (`calendar events`,
 `calendar search`, `calendar freebusy`) or `--since`/`--until` (`drive activity`, `chat messages`,
-`chat search`). Every such pair honors the rules below. Flags that name a single moment rather
+`chat search`, `meet records`, `meet transcript`, `meet search`). Every such pair honors the rules below. Flags that name a single moment rather
 than bound a range (`calendar create --start/--end`, `calendar update --start/--end`,
 `chat mark-unread --at`) are **not** range flags and are parsed literally.
 
@@ -72,6 +72,11 @@ Day-precision tokens expand exactly like a typed date, which is what makes them 
 
 Day and week arithmetic is **local-calendar arithmetic** — construct the local date N days out —
 never millisecond addition. A DST transition inside the range must not shift a midnight boundary.
+
+`meet transcript` and `meet search` read inside one conference, so their range flags also take a
+bare clock time (`14:05`, `14:05:30`), resolved to that local time on the day the conference
+started ([commands/meet-read.md](../commands/meet-read.md#selection)). Nowhere else does a clock
+time without a date mean anything.
 
 Weekday names (`monday`, `friday`) are deliberately absent: "monday" cannot be resolved to the next
 or the previous Monday without guessing, and a range flag is the wrong place to guess.
