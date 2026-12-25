@@ -10,6 +10,9 @@ export const SERVICE_SCOPES = {
   // Read-only, and the scope the doctor probe's conversation-list call needs.
   // Message access is the additional `chat.messages` scope below.
   chat: "https://www.googleapis.com/auth/chat.spaces.readonly",
+  // Read-only: conference records, participants, transcripts, recordings.
+  // Google classifies it sensitive, not restricted. The meet service has no writes.
+  meet: "https://www.googleapis.com/auth/meetings.space.readonly",
 } as const;
 
 export type ServiceName = keyof typeof SERVICE_SCOPES;
@@ -82,6 +85,7 @@ export const SERVICES: ServiceName[] = [
   "slides",
   "sheets",
   "chat",
+  "meet",
 ];
 
 export const REQUIRED_APIS: Record<ServiceName, string> = {
@@ -92,6 +96,7 @@ export const REQUIRED_APIS: Record<ServiceName, string> = {
   slides: "slides.googleapis.com",
   sheets: "sheets.googleapis.com",
   chat: "chat.googleapis.com",
+  meet: "meet.googleapis.com",
 };
 
 // APIs that back a capability rather than a service. The Drive Activity API is
