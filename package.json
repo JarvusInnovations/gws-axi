@@ -1,7 +1,7 @@
 {
   "name": "gws-axi",
   "version": "0.1.0",
-  "description": "AXI-compliant Google Workspace CLI — token-efficient TOON output, agent-guided auth setup, unified interface for Gmail, Calendar, Docs, Drive, Slides",
+  "description": "AXI-compliant Google Workspace CLI — token-efficient TOON output, agent-guided auth setup, unified interface for Gmail, Calendar, Docs, Drive, Slides, Sheets, Chat, Meet",
   "type": "module",
   "repository": {
     "type": "git",
@@ -18,7 +18,10 @@
     "cli",
     "agent",
     "axi",
-    "toon"
+    "toon",
+    "sheets",
+    "chat",
+    "meet"
   ],
   "bin": {
     "gws-axi": "dist/bin/gws-axi.js"
