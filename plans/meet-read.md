@@ -1,11 +1,12 @@
 ---
-status: in-progress
+status: done
 depends: [chat-read, calendar-meet, api-enablement-drift]
 specs:
   - specs/commands/meet-read.md
   - specs/architecture.md
   - specs/api/conventions.md
 issues: [158]
+pr: 169
 ---
 
 # Plan: Meet service — reads
@@ -43,6 +44,9 @@ attended.
 - `specs/api/conventions.md` — the three `meet` range-flag commands and the clock-time form.
 
 ## Approach
+
+Decisions: [0006 Meet read scope](../specs/decisions/0006-meet-read-scope.md),
+[0007 transcripts from structured entries](../specs/decisions/0007-meet-transcripts-from-structured-entries.md).
 
 ### 0. Live checks — for the owner, before the PR leaves draft
 
@@ -183,7 +187,24 @@ client.
   `--fields` (one call per row each, and the four-column default); `--transcript <n>` takes a
   transcript id, and by default all transcripts of a record are merged.
 
+- **Closeout.** PR 169 merged with this plan `in-progress`, held until the live checks ran.
+  They ran on 2026-12-25 against a real account, and the feature shipped in v0.42.0. The
+  closeout landed afterwards, with the specops v2.1.0 update.
+- **Live validation, 2026-12-25 (real account).** Confirmed: conference records listed;
+  lookup by meeting code; a 344-turn transcript with speakers named and times; participants;
+  recordings. The live boxes above stay unchecked where the run covered only part of a box
+  or none of it: `auth setup` and the pre-consent `SCOPE_MISSING`, the `doctor` row, the
+  `--since/--until` day filter and `--event`, `doc` against the Docs file, `--raw` and
+  `--json-out`, `--sessions`, non-organizer visibility and a consumer account were not
+  reported.
+- **Still untested: reading a transcript while the meeting is in progress.** The spec's upstream
+  row for entries during `STARTED` stays "Not documented either way. Verify live."; the
+  command is built to be right either way (an empty live transcript reads "no entries yet").
+
 ## Follow-ups
+
+- Tracked as: the in-progress transcript check (step 8), to be run in a meeting the account
+  organizes; its answer goes into `specs/commands/meet-read.md`'s upstream table.
 
 - Tracked as: smart notes (`conferenceRecords.smartNotes`) as a `meet notes` read, if wanted.
 - Tracked as: a `meet watch` that streams new entries of a live transcript, if step 8 shows
