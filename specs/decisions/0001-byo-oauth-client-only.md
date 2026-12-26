@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: proposed
 date: 2026-04-19
 supersedes: []
 superseded_by:
@@ -36,8 +36,7 @@ creating a Google Cloud project, or should every user bring their own client?
 
 - **Buys:** No audit fees and no verification work. A suspension reaches one user only. Ships
   now.
-- **Costs:** Every user creates a Cloud project and an OAuth client, which is real setup
-  friction.
+- **Costs:** Every user creates a Cloud project and an OAuth client before signing in.
 
 ### B: One shared client with every scope, Gmail included
 
@@ -48,16 +47,15 @@ creating a Google Cloud project, or should every user bring their own client?
 ### C: Hybrid: a shared client for Calendar, Docs, Slides and narrow Drive; bring your own for Gmail
 
 - **Buys:** A fast start for users who do not need Gmail, with no audit fees.
-- **Costs:** The verification work above, still repeated on changes, plus two setup modes to
-  build and explain.
+- **Costs:** The verification work above, repeated on each scope, name, logo, homepage or
+  owner change.
 
 ## Choice
 
 A. Shipping a good CLI comes first, and it is the only thing that could justify the
 verification investment later. Bring-your-own keeps compliance cost at zero and the blast
 radius of a suspension at one user. A shared mode can be added later without breaking
-existing users. The cost we accept is setup friction, which the setup page and `auth setup`
-steps exist to reduce.
+existing users.
 
 - B lost on the permanent CASA cost and the shared suspension risk.
 - C lost for now: the verification effort is not yet justified. It is the shape to build if
