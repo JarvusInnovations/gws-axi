@@ -4,7 +4,7 @@
 
 Composes a Gmail **draft** — the only outbound-mail verb gws-axi has. Sending is
 withheld by design ([principles.md#gmail-send-out-of-scope-by-design](../principles.md#gmail-send-out-of-scope-by-design));
-a human reviews the draft in the Gmail UI and presses send. Why: [0003](../decisions/0003-no-gmail-send.md).
+a human reviews the draft in the Gmail UI and presses send.
 
 That division of labor is what makes the message's **on-the-wire form** load-bearing.
 gws-axi authors the message; the human who sends it does not re-author it. So the draft

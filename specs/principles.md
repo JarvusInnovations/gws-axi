@@ -114,7 +114,7 @@ With 2+ accounts authenticated, **write** operations REQUIRE an explicit account
 
 > **Why:** In shared-config parallel sessions, one session flipping the default must never cause another's write to land on the wrong account. A little friction on writes buys zero silent wrong-account mutations. Reads are reversible, so they keep the convenience. An environment pin satisfies the rule rather than bypassing it: it is set once, out of band, by the operator configuring the session — and unlike the default, no other session can change it.
 
-Why, and the options weighed: [0002](decisions/0002-writes-require-an-explicit-account.md).
+Not the default account for writes, because another session sharing the config can change the default while this one runs.
 
 ## env-pins-context-never-expands-capability
 
@@ -160,7 +160,9 @@ Cross-cutting rules live in exactly one place and every call site routes through
 
 Gmail `send` is intentionally NOT implemented — it short-circuits with `NOT_SUPPORTED`, redirecting to `draft`. This is a product boundary enforced in code, not a token limitation (the granted `gmail.modify` token *is* send-capable). Do not "implement" send.
 
-> **Why:** No Gmail scope grants drafting + label edits while withholding send, so the safety boundary "agent composes, human sends" can't be drawn with scopes — it's drawn in code instead. Crossing it would let an agent send mail unsupervised. Why: [0003](decisions/0003-no-gmail-send.md).
+> **Why:** No Gmail scope grants drafting + label edits while withholding send, so the safety boundary "agent composes, human sends" can't be drawn with scopes — it's drawn in code instead. Crossing it would let an agent send mail unsupervised.
+
+Not a `send` verb, because no Gmail scope allows drafting while withholding send, so only the code can keep a person between the agent and the recipient.
 
 This is a rule about Gmail, where a draft exists for the human to review and release — not a general "gws-axi never sends". `chat send` is implemented, deliberately, because Google Chat has no draft to stop at; the reasoning and the safeguards that replace the review step are in [commands/chat-send.md](commands/chat-send.md#why-chat-sends-when-gmail-does-not). Neither command is to be "aligned" with the other.
 
@@ -189,4 +191,4 @@ format from a path's extension or a `--format` selector: the flag names the form
 > prescribe it, so it is a gws-axi rule, applied only where a command's payload can exceed
 > its cap.
 
-Why, and the options weighed: [0005](decisions/0005-full-data-to-a-named-file.md).
+Not a `--json` dump to stdout or a re-query with `--full`, because both put the whole payload in the context window the preview exists to protect.

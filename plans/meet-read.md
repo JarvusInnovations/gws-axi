@@ -45,9 +45,6 @@ attended.
 
 ## Approach
 
-Decisions: [0006 Meet read scope](../specs/decisions/0006-meet-read-scope.md),
-[0007 transcripts from structured entries](../specs/decisions/0007-meet-transcripts-from-structured-entries.md).
-
 ### 0. Live checks — for the owner, before the PR leaves draft
 
 The builder cannot sign in, so the code is built against Google's documented shapes (read

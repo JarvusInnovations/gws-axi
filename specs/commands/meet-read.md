@@ -10,8 +10,8 @@ has no writes.
 The point of the service is speed and fidelity on transcripts. The Docs transcript Meet saves
 to the organizer's Drive can take a while to appear, and sometimes does not appear at all. The
 structured transcript entries the API serves are the same speech, speaker-attributed and
-timestamped, and are the source this service reads (why:
-[0007](../decisions/0007-meet-transcripts-from-structured-entries.md)). A transcript is rendered for an agent to
+timestamped, and are the source this service reads. Not the Docs transcript, because it can
+take a while to appear and sometimes does not appear at all. A transcript is rendered for an agent to
 read and quote: compact by default, with times and full-resolution timestamps on request, and
 the whole of it in a file when it is too long for one turn (issue #158).
 
@@ -44,8 +44,7 @@ is amended first.
 
 - Scope: `https://www.googleapis.com/auth/meetings.space.readonly` — the `meet` service's
   representative scope. Google classifies it **sensitive** (not restricted). It reads metadata
-  and artifacts of any meeting space the user has access to. Why this scope:
-  [0006](../decisions/0006-meet-read-scope.md).
+  and artifacts of any meeting space the user has access to.
 - API: `meet.googleapis.com`, a `REQUIRED_APIS` entry. Adding it makes a completed
   `apis_enabled` setup step stale ([architecture.md § Auth model](../architecture.md#auth-model)),
   so `gws-axi auth setup` enables it and nothing else, leaving every account signed in.
