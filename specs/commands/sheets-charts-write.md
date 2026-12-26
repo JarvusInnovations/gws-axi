@@ -8,7 +8,8 @@ half, and the read side is how every write is confirmed.
 
 An agent that has just written a table of values can chart it in one command, from the same
 words the read side prints: a type, a range for the labels, a range per series, a title.
-Anything the flags do not cover goes through a raw chart spec file.
+Anything the flags do not cover goes through a raw chart spec file. Why flags for the common
+types and a spec file for the rest: [0008](../decisions/0008-chart-write-surface.md).
 
 No new scope: `spreadsheets.batchUpdate` and `spreadsheets.get` under the `spreadsheets` grant
 (plus one `values.get` when `chart-add` chooses the anchor itself).

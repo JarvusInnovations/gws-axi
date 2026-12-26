@@ -5,7 +5,7 @@ The contracts every `gws-axi` command honors. A command spec in `commands/` only
 ## Invocation shape
 
 - `gws-axi <service> <subcommand> [positional] [--flags]`.
-- Account selection: `--account <email>` on any command, or a `GWS_AXI_ACCOUNT` pin for the whole environment (see [Environment](#environment)). Resolution and write-protection follow [principles.md#write-protection-requires-explicit-account](../principles.md#write-protection-requires-explicit-account) and the `resolveAccount` rules in [architecture.md](../architecture.md#account-resolution--write-protection-srcgoogleaccountts).
+- Account selection: `--account <email>` on any command, or a `GWS_AXI_ACCOUNT` pin for the whole environment (see [Environment](#environment)). Resolution and write-protection follow [principles.md#write-protection-requires-explicit-account](../principles.md#write-protection-requires-explicit-account) and the `resolveAccount` rules in [architecture.md](../architecture.md#account-resolution--write-protection-srcgoogleaccountts). Why: [0002](../decisions/0002-writes-require-an-explicit-account.md).
 - `<service> <sub> --help` prints that subcommand's `<SUB>_HELP` (for services with a real dispatcher).
 
 ## Output envelope
@@ -176,6 +176,8 @@ command that has to turn such an id into a person does it through **one shared r
 When the upstream API documents that a response may be incomplete, or returns a lossy/partial representation of the underlying data, the command states that limit in its output (a `note`/`warning` field or a `help[]` line) rather than presenting the partial result as whole ([principles.md#surface-completeness-limits](../principles.md#surface-completeness-limits)).
 
 ## Export files
+
+Why a file and not stdout: [0005](../decisions/0005-full-data-to-a-named-file.md).
 
 A command whose payload can exceed its display cap may offer the full payload as a **file**,
 beside the capped preview on stdout

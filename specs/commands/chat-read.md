@@ -6,6 +6,9 @@ Reads Google Chat through the Chat REST API under ordinary user OAuth: list the 
 conversations, read a conversation's messages, search messages across conversations, and list a
 conversation's members. The write side is specified separately —
 [`chat send`](chat-send.md) and [`chat mark-read` / `mark-unread`](chat-read-state.md).
+Messages are read under the one broad `chat.messages` scope
+([architecture.md § Scope model](../architecture.md#scope-model-srcauthscopests)); why:
+[0004](../decisions/0004-chat-messages-one-broad-scope.md).
 
 People are rendered by name and email as the Chat API returns them. Anyone it does not name goes
 to the shared people resolver, and renders as `users/{id}` if that cannot name them either — see
