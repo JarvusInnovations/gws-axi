@@ -27,7 +27,7 @@ Tool versions are pinned in `.tool-versions` (bun 1.3.11 / nodejs 22.22.0 via as
 
 ## Key design decisions
 
-The reasoning behind decisions where options were weighed, and the options that lost, is in `specs/decisions/` (one record per question). The rules themselves live in the specs; the bullets below are a quick orientation.
+The rules themselves live in the specs; the bullets below are a quick orientation. When a future discussion weighs real options at length, its reasoning goes in a decision record under `specs/decisions/` (per the specops decision-record protocol); none exist yet.
 
 - **AXI principles**: TOON output, minimal default schemas, contextual `help[]` suggestions, idempotent mutations, structured errors — see `docs/design.md`
 - **BYO OAuth client** (single-user, no shared client) — see `docs/shared-client-future.md` for when/if we ship a public shared client

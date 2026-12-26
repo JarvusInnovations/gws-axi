@@ -30,10 +30,8 @@ specs/
 │   └── conventions.md   ← cross-command output, error, account-resolution, help[] contracts
 ├── behaviors/           ← rules shared by several commands (e.g. the Markdown↔Doc mapping)
 │   └── <behavior>.md
-├── commands/            ← one file per command or command group (what it does, flags, output, errors)
-│   └── <service>-<command>.md
-└── decisions/           ← decision records: the options weighed for one question and why one won
-    └── NNNN-<slug>.md
+└── commands/            ← one file per command or command group (what it does, flags, output, errors)
+    └── <service>-<command>.md
 ```
 
 - **principles.md** — the decisive value judgments that pick a side when two reasonable implementations conflict. Feature specs reference the relevant ones *down* into their own `## Principles` sections.
@@ -41,7 +39,7 @@ specs/
 - **api/conventions.md** — the contracts every command honors: TOON output shape, the canonical empty-list form, the `account:` header, `help[]` suggestions, `AxiError` shape, account resolution + write-protection.
 - **behaviors/** — a rule that several commands share and that no one command owns. Command specs link to it rather than restating it.
 - **commands/** — one spec per command. Declares flags, default vs `--full`/opt-in output schema, error translation, and account/write-protection behavior.
-- **decisions/** — one record per question explored: the options, the one chosen, why the others lost. Not specs: they never state current behavior, and they are frozen once accepted. A spec rule links to its record in one line; read the record before proposing to change the rule. Protocol: `.agents/skills/specops/references/decisions-protocol.md`; list and check them with `.agents/skills/specops/scripts/specops decisions`.
+- **Decision records** — none exist yet. When a discussion weighs real options at length and its reasoning would land nowhere else, a record goes in `specs/decisions/NNNN-<slug>.md`, created with the first one. Records are not specs: they never state current behavior. Protocol: `.agents/skills/specops/references/decisions-protocol.md`.
 
 ## Conventions
 
