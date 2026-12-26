@@ -30,6 +30,9 @@ notes:
   \`quoted_content\` is the exact text in the doc that the comment is anchored
   to — important for agents to know what the comment is *about*. Comments
   without an anchor (overall-document comments) will have an empty value.
+  A reply that resolved or reopened the thread shows (resolved) / (reopened)
+  as its body. To write: \`gws-axi docs comment-reply\`, \`comment-resolve\`,
+  \`comment-add\` (see their --help).
 `;
 
 const DEFAULT_LIMIT = 50;
@@ -111,6 +114,61 @@ function replySchema(truncateAt: number): FieldDef[] {
   ];
 }
 
+/** A thread's row in `comments[N]{…}` — shared with the comment writes. */
+export function commentRow(c: drive_v3.Schema$Comment): Record<string, unknown> {
+  return {
+    id: c.id ?? "",
+    author: c.author?.displayName ?? c.author?.emailAddress ?? "",
+    created: c.createdTime ?? "",
+    resolved: c.resolved ?? false,
+    quoted_content: c.quotedFileContent?.value ?? "",
+    body: c.content ?? "",
+    reply_count: c.replies?.length ?? 0,
+  };
+}
+
+/**
+ * A reply's body as shown: a reply that resolved or reopened the thread says
+ * so, since its own text is often empty.
+ */
+export function replyBody(r: drive_v3.Schema$Reply): string {
+  const content = r.content ?? "";
+  if (r.action !== "resolve" && r.action !== "reopen") return content;
+  const marker = r.action === "resolve" ? "(resolved)" : "(reopened)";
+  return content ? `${marker} ${content}` : marker;
+}
+
+/** A thread's rows in `replies[N]{comment,…}`. */
+export function threadReplyRows(c: drive_v3.Schema$Comment): Array<Record<string, unknown>> {
+  return (c.replies ?? []).map((r) => ({
+    comment: c.id ?? "",
+    author: r.author?.displayName ?? r.author?.emailAddress ?? "",
+    created: r.createdTime ?? "",
+    body: replyBody(r),
+  }));
+}
+
+/**
+ * One thread in the read side's shape — `comments[1]{…}` plus `replies[N]{…}`
+ * when it has any. The comment writes print this after reading back.
+ */
+export function renderThread(c: drive_v3.Schema$Comment, truncateAt = BODY_TRUNCATE): string {
+  const blocks = [renderList("comments", [commentRow(c)], commentSchema(truncateAt))];
+  const replies = threadReplyRows(c);
+  if (replies.length > 0) blocks.push(renderList("replies", replies, replySchema(truncateAt)));
+  return joinBlocks(...blocks);
+}
+
+/** Whether any body or quote in the thread is over the display cap. */
+export function threadTruncated(c: drive_v3.Schema$Comment): boolean {
+  const long = (v: string | null | undefined) => (v ?? "").length > BODY_TRUNCATE;
+  return (
+    long(c.content) ||
+    long(c.quotedFileContent?.value) ||
+    (c.replies ?? []).some((r) => long(replyBody(r)))
+  );
+}
+
 /**
  * Options for aliasing this Drive-comments handler onto another resource type
  * (e.g. `sheets comments`). Drive comments are file-type-agnostic, so the only
@@ -143,7 +201,7 @@ export async function docsCommentsCommand(
       // Request every field we surface. Drive requires explicit `fields`
       // projection on comments.list — the default response omits replies.
       fields:
-        "comments(id,content,quotedFileContent,author(displayName,emailAddress),createdTime,modifiedTime,resolved,anchor,replies(id,content,author(displayName,emailAddress),createdTime))",
+        "comments(id,content,quotedFileContent,author(displayName,emailAddress),createdTime,modifiedTime,resolved,anchor,replies(id,content,action,author(displayName,emailAddress),createdTime))",
     });
     data = res.data;
   } catch (err) {
@@ -169,24 +227,8 @@ export async function docsCommentsCommand(
 
   const truncateAt = flags.full ? Number.POSITIVE_INFINITY : BODY_TRUNCATE;
 
-  const commentRows = filtered.map((c) => ({
-    id: c.id ?? "",
-    author: c.author?.displayName ?? c.author?.emailAddress ?? "",
-    created: c.createdTime ?? "",
-    resolved: c.resolved ?? false,
-    quoted_content: c.quotedFileContent?.value ?? "",
-    body: c.content ?? "",
-    reply_count: c.replies?.length ?? 0,
-  }));
-
-  const replyRows = filtered.flatMap((c) =>
-    (c.replies ?? []).map((r) => ({
-      comment: c.id ?? "",
-      author: r.author?.displayName ?? r.author?.emailAddress ?? "",
-      created: r.createdTime ?? "",
-      body: r.content ?? "",
-    })),
-  );
+  const commentRows = filtered.map(commentRow);
+  const replyRows = filtered.flatMap(threadReplyRows);
 
   const blocks: string[] = [];
   blocks.push(renderObject({ account, [resource]: flags.documentId }));

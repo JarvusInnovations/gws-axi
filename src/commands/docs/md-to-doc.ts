@@ -28,6 +28,11 @@ type Request = docs_v1.Schema$Request;
 export const MONO_FONT = "Roboto Mono";
 /** The indents Google's own importer gives a blockquote — its exporter turns exactly these back into `>`. */
 export const QUOTE_INDENT_PT = 30;
+/**
+ * A code block's paragraph shading: #F3F3F3, "light gray 3" in the Docs
+ * editor's own picker (specs/behaviors/markdown-to-doc.md § Code blocks).
+ */
+export const CODE_BLOCK_SHADING = { red: 243 / 255, green: 243 / 255, blue: 243 / 255 };
 /** Docs allows nesting levels 0–8. */
 export const MAX_NESTING = 8;
 
@@ -61,6 +66,16 @@ export interface ParagraphBlock {
   heading?: string;
   quote?: boolean;
   code?: boolean;
+  /**
+   * The code block this line belongs to (one per fence), when it is styled as
+   * a block: shaded, no gap between lines. Unset inside a list item.
+   */
+  codeBlock?: number;
+  /**
+   * The empty paragraph between two adjacent code blocks: unshaded, 1pt, its
+   * own space below the gap their shading would otherwise fill (§ Code blocks).
+   */
+  separator?: boolean;
   /** An empty paragraph with a bottom border, standing in for `---`. */
   rule?: boolean;
   /** Two or more rules in a row: an empty paragraph that becomes a page break (§ Page breaks). */
@@ -227,6 +242,8 @@ function checkImageUri(uri: string): void {
 interface ParseCtx {
   lossy: LossyLedger;
   definitions: string[];
+  /** The next code block's id. */
+  codeBlocks?: number;
 }
 
 function inlineLength(inline: Inline): number {
@@ -436,11 +453,16 @@ function parseBlocks(
       case "code": {
         const c = token as Tokens.Code;
         if (c.lang) ctx.lossy.add("code_language");
-        const text = c.escaped ? unescapeHtml(c.text) : c.text;
+        let text = c.escaped ? unescapeHtml(c.text) : c.text;
+        // An indented block keeps the newline that ends it; a fence's text doesn't.
+        if (c.codeBlockStyle === "indented") text = text.replace(/\n+$/, "");
+        // Inside a list item the lines stay list items, unstyled as a block (§ Code blocks).
+        const codeBlock = bctx.list ? undefined : (ctx.codeBlocks = (ctx.codeBlocks ?? 0) + 1);
         for (const line of text.split("\n")) {
           out.push(
             plainParagraph(textInline(line), {
               code: true,
+              codeBlock,
               quote: bctx.quote || undefined,
               list: bctx.list,
             }),
@@ -631,6 +653,12 @@ export interface Placement {
    * A Docs table has no bottom margin of its own.
    */
   tableGapPt?: number;
+  /**
+   * The content above the insertion point ends in a shaded paragraph (an
+   * append below a code block): the first paragraph written is spaced as one
+   * below a block.
+   */
+  belowShaded?: boolean;
 }
 
 /** Docs' default NORMAL_TEXT space-below, used when the tab's named style isn't known. */
@@ -713,7 +741,7 @@ function runStyleRequests(
 const RESET_TEXT_FIELDS =
   "bold,italic,strikethrough,underline,link,weightedFontFamily,foregroundColor,backgroundColor,fontSize,baselineOffset,smallCaps";
 const RESET_PARAGRAPH_FIELDS =
-  "namedStyleType,indentStart,indentFirstLine,indentEnd,borderBottom,borderTop,borderLeft,borderRight,spaceAbove,spaceBelow,alignment";
+  "namedStyleType,indentStart,indentFirstLine,indentEnd,borderBottom,borderTop,borderLeft,borderRight,spaceAbove,spaceBelow,alignment,shading,lineSpacing";
 
 /**
  * Phase 1: the body text and every style that can be addressed from the text
@@ -731,6 +759,20 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
   if (blocks.length && blocks[blocks.length - 1].kind === "table") {
     blocks = [...blocks, { kind: "paragraph", inline: { runs: [], images: [], footnotes: [] } }];
   }
+  // Two code blocks in a row get a separator: shading fills a shaded line's
+  // space above when the line above is shaded too (observed), so the gap
+  // between them has to belong to an unshaded paragraph (§ Code blocks).
+  const BELOW = -1; // the code block above an append
+  let above: number | undefined = placement.belowShaded ? BELOW : undefined;
+  blocks = blocks.flatMap((b) => {
+    const id = b.kind === "paragraph" ? b.codeBlock : undefined;
+    const out: Block[] = [];
+    if (id !== undefined && above !== undefined && above !== id) {
+      out.push({ kind: "paragraph", inline: textInline(""), separator: true });
+    }
+    above = id;
+    return [...out, b];
+  });
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i];
     if (block.kind === "table") {
@@ -807,12 +849,31 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
     // The paragraph under a table gets the body's normal gap (a table has no
     // bottom margin); a heading already carries its own. The top-of-tab rule
     // doesn't apply to it — the table opens the tab, not this paragraph.
+    const gap = { magnitude: placement.tableGapPt ?? DEFAULT_TABLE_GAP_PT, unit: "PT" };
+    const block = p.block.codeBlock;
+    const prevBlock =
+      i === 0 ? (placement.belowShaded ? BELOW : undefined) : paragraphs[i - 1].block.codeBlock;
     if (p.followsTable) {
       if (!p.block.heading) {
-        style.spaceAbove = { magnitude: placement.tableGapPt ?? DEFAULT_TABLE_GAP_PT, unit: "PT" };
+        style.spaceAbove = gap;
         fields.push("spaceAbove");
       }
     } else if (
+      // Below a code block, the gap is this paragraph's space above, which the
+      // block's shading doesn't fill; a heading's own space above already is one.
+      // A second block directly under a first opens with the gap the same way.
+      prevBlock !== undefined &&
+      prevBlock !== block &&
+      !p.block.heading &&
+      !p.block.separator
+    ) {
+      style.spaceAbove = gap;
+      fields.push("spaceAbove");
+    } else if (
+      // A code line never carries space above inside its band; the gap above a
+      // block is the paragraph above's own space below — a separator's too.
+      block !== undefined ||
+      p.block.separator ||
       (i === 0 && placement.atTop) ||
       // The first paragraph of a page, and a heading directly under a heading,
       // start flush: the editor shows space-above at a page's top, and a
@@ -822,6 +883,32 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
     ) {
       style.spaceAbove = { magnitude: 0, unit: "PT" };
       fields.push("spaceAbove");
+    }
+    // A code block: shaded, single-spaced, and no space below any line, so the
+    // band ends flush with its last line (specs/behaviors/markdown-to-doc.md
+    // § Code blocks). Above a table the last line keeps its named style's
+    // space below: a table has no top margin, and that space renders unshaded.
+    // A separator takes almost no room of its own: a 1pt line, and its named
+    // style's space below — the gap, unshaded, and following the tab's style.
+    if (p.block.separator) {
+      style.lineSpacing = 100;
+      fields.push("lineSpacing");
+      requests.push({
+        updateTextStyle: {
+          range: { startIndex: p.start, endIndex: p.start + 1, tabId },
+          textStyle: { fontSize: { magnitude: 1, unit: "PT" } },
+          fields: "fontSize",
+        },
+      });
+    }
+    if (block !== undefined) {
+      style.shading = { backgroundColor: { color: { rgbColor: CODE_BLOCK_SHADING } } };
+      style.lineSpacing = 100;
+      fields.push("shading", "lineSpacing");
+      if (!paragraphs[i + 1]?.followsTable) {
+        style.spaceBelow = { magnitude: 0, unit: "PT" };
+        fields.push("spaceBelow");
+      }
     }
     if (fields.length) {
       requests.push({
@@ -887,6 +974,10 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
     // others sit between tables, where the stray can only be shrunk — and a
     // merge there would put the next insert on a table's own start index.
     const firstOfGroup = !tableAt.some((other, j) => j < i && other === at);
+    const merges = at > 1 && firstOfGroup;
+    // The merge leaves the paragraph above ending in the stray's newline, in
+    // the following paragraph's font; a code line's newline goes back to mono.
+    const above = paragraphs.find((p) => p.start + p.length + 1 === at);
     shifts.push({
       at,
       order: order++,
@@ -906,7 +997,18 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
           },
         },
         { deleteParagraphBullets: { range: { startIndex: at, endIndex: at + 1, tabId } } },
-        ...(at > 1 && firstOfGroup ? [strayDelete(at, tabId)] : strayShrink(at, tabId)),
+        ...(merges ? [strayDelete(at, tabId)] : strayShrink(at, tabId)),
+        ...(merges && above?.block.code
+          ? [
+              {
+                updateTextStyle: {
+                  range: { startIndex: at - 1, endIndex: at, tabId },
+                  textStyle: { weightedFontFamily: { fontFamily: MONO_FONT } },
+                  fields: "weightedFontFamily",
+                },
+              },
+            ]
+          : []),
       ],
     });
   });
@@ -978,7 +1080,7 @@ export function phase1Requests(input: Block[], placement: Placement): Phase1 {
   return {
     requests,
     chars: body.length,
-    blocks: paragraphs.length + tables.length,
+    blocks: paragraphs.filter((p) => !p.block.separator).length + tables.length,
     footnoteRequestIndices,
     tables: tables.map((t) => t.block),
     footnotes,
@@ -1124,7 +1226,8 @@ export function cellFillRequests(
     updateParagraphStyle: {
       range,
       paragraphStyle: { namedStyleType: "NORMAL_TEXT" },
-      fields: "namedStyleType,indentStart,indentFirstLine,indentEnd,borderBottom",
+      fields:
+        "namedStyleType,indentStart,indentFirstLine,indentEnd,borderBottom,shading,lineSpacing",
     },
   });
   if (!text) return requests;

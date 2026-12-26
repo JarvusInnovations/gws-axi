@@ -11,9 +11,17 @@ import {
   type Availability,
 } from "./availability.js";
 import { optionalEmails, withSelf, type SelfAttendee } from "./self-attendee.js";
+import {
+  decideCreateMeet,
+  meetPatch,
+  meetReport,
+  setMeetFlag,
+  settleConference,
+  type MeetFlag,
+} from "./conference.js";
 
 export const CREATE_HELP = `usage: gws-axi calendar create --summary <text> --start <iso> [flags]
-flags[17]:
+flags[19]:
   --summary <text>       REQUIRED — event title
   --start <iso>          REQUIRED — event start (ISO datetime or YYYY-MM-DD for all-day)
   --end <iso>            End time (default: start + 1h for timed, start + 1d for all-day)
@@ -31,6 +39,8 @@ flags[17]:
   --recurrence <rrule>   RFC 5545 RRULE (e.g. "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR")
   --free                 Show as free: the event doesn't block your availability
   --busy                 Show as busy (Google's default for a new event)
+  --meet                 Attach a Google Meet, whatever your Calendar setting or guests
+  --no-meet              Never attach a Google Meet
   --send-updates <mode>  none | all | externalOnly (default: none — agent-safe)
   --calendar <id>        Calendar to write to (default: primary)
   --account <email>      REQUIRED when 2+ accounts are authenticated (or set GWS_AXI_ACCOUNT)
@@ -41,6 +51,7 @@ examples:
   gws-axi calendar create --summary "1:1" --start 2026-04-22T10:00 --end 2026-04-22T10:30 --attendees alice@x.com,bob@x.com --send-updates all
   gws-axi calendar create --summary "Review" --start 2026-04-22T13:00 --attendees alice@example.com --optional-attendees bob@example.com
   gws-axi calendar create --summary "Intro call" --start 2026-04-22T11:00 --attendees alice@example.com,bob@example.com --no-self
+  gws-axi calendar create --summary "Core team" --start 2026-04-22T16:00 --duration 1h --meet
 notes:
   --send-updates defaults to "none" so agent-created events don't spam
   invited guests with notifications unless explicitly requested. Pass
@@ -50,6 +61,11 @@ notes:
   --optional-attendees is given, create adds you as a required guest. "You" is always the signed-in account's address,
   also when --calendar names a secondary calendar (Google then records
   that calendar as the organizer, but you are the one attending).
+  Google Meet: with neither --meet nor --no-meet, create does what the
+  Calendar UI does. When the event has a guest other than you and your
+  Calendar setting "Automatically add Google Meet video conferences" is
+  on, a Meet is attached. If the setting can't be read, or the calendar
+  doesn't allow Meet, nothing is attached and the output says why.
 output:
   Returns the newly-created event's key fields (id, summary, start, end,
   organizer, attendee_count, self_attendee, htmlLink) plus an
@@ -57,6 +73,13 @@ output:
   | omitted (--no-self) | n/a (no guests). attendee_count includes you
   when you were added. optional_attendees lists the optional guests, as
   Google stored them, when there are any.
+  meet says what happened to conferencing and why: added (calendar
+  auto-add setting) | added (--meet) | none (--no-meet) | none (auto-add
+  off) | none (no guests) | none (setting unreadable) | none (Meet not
+  allowed on this calendar) | none (calendar unreadable) | failed (...).
+  When the event has a conference, a conference{} block (provider,
+  join_url, source; status when Google is still creating it) follows,
+  as in \`calendar get\`.
 `;
 
 const CREATE_FLAGS = [
@@ -69,6 +92,8 @@ const CREATE_FLAGS = [
   "--end",
   "--free",
   "--location",
+  "--meet",
+  "--no-meet",
   "--no-self",
   "--optional-attendees",
   "--recurrence",
@@ -94,6 +119,7 @@ interface ParsedFlags {
   availability: Availability | undefined;
   sendUpdates: "all" | "externalOnly" | "none";
   calendar: string;
+  meet: MeetFlag;
 }
 
 function parseDurationMs(value: string): number {
@@ -127,6 +153,7 @@ export function parseFlags(args: string[]): ParsedFlags {
     recurrence: undefined,
     sendUpdates: "none",
     calendar: "primary",
+    meet: undefined,
   };
 
   for (let i = 0; i < args.length; i++) {
@@ -202,6 +229,10 @@ export function parseFlags(args: string[]): ParsedFlags {
       case "--free":
       case "--busy":
         flags.availability = setAvailability(flags.availability, arg);
+        break;
+      case "--meet":
+      case "--no-meet":
+        flags.meet = setMeetFlag(flags.meet, arg);
         break;
       default:
         rejectUnknownFlag(arg, "create", CREATE_FLAGS);
@@ -304,14 +335,25 @@ export async function calendarCreateCommand(account: string, args: string[]): Pr
   const { body, selfAttendee } = buildEventBody(flags, account);
   const api = await calendarClient(account);
 
+  const decision = await decideCreateMeet({
+    api,
+    account,
+    calendarId: flags.calendar,
+    flag: flags.meet,
+    attendees: body.attendees,
+  });
+  const conferenceData = meetPatch(decision);
+  if (conferenceData) body.conferenceData = conferenceData;
+
   let created: calendar_v3.Schema$Event;
   try {
     const res = await api.events.insert({
       calendarId: flags.calendar,
       requestBody: body,
       sendUpdates: flags.sendUpdates,
+      ...(conferenceData ? { conferenceDataVersion: 1 } : {}),
     });
-    created = res.data;
+    created = conferenceData ? await settleConference(api, flags.calendar, res.data) : res.data;
   } catch (err) {
     throw translateGoogleError(err, {
       account,
@@ -319,14 +361,17 @@ export async function calendarCreateCommand(account: string, args: string[]): Pr
     });
   }
 
+  const report = meetReport({ decision, event: created, calendarId: flags.calendar });
+  if (report.failed) process.exitCode = 1;
+
   const blocks: string[] = [];
-  blocks.push(
-    renderObject({
-      action: "created",
-      account,
-      calendar: flags.calendar,
-    }),
-  );
+  const action: Record<string, unknown> = {
+    action: "created",
+    account,
+    calendar: flags.calendar,
+  };
+  if (report.warning) action.warning = report.warning;
+  blocks.push(renderObject(action));
 
   const attendees = created.attendees ?? [];
   const event: Record<string, unknown> = {
@@ -341,14 +386,16 @@ export async function calendarCreateCommand(account: string, args: string[]): Pr
     availability: availabilityOf(created),
     send_updates: flags.sendUpdates,
   };
+  if (report.meet) event.meet = report.meet;
   const optional = optionalEmails(created);
   if (optional.length > 0) event.optional_attendees = optional;
   if (created.location) event.location = created.location;
   if (created.htmlLink) event.html_link = created.htmlLink;
   if (created.recurrence?.length) event.recurrence = created.recurrence;
   blocks.push(renderObject({ event }));
+  if (report.conference) blocks.push(renderObject({ conference: report.conference }));
 
-  const suggestions: string[] = [];
+  const suggestions: string[] = [...report.help];
   suggestions.push(
     `Run \`gws-axi calendar get ${created.id} --calendar ${flags.calendar}\` to view full details`,
   );

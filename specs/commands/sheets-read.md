@@ -35,7 +35,7 @@ Operates only on native Google Sheets. Uploaded `.xlsx`/`.csv` files (Drive file
 
 ## Data Requirements
 
-- Sheets `spreadsheets.get` with `fields=spreadsheetId,properties.title,sheets(properties(sheetId,title,index,sheetType,gridProperties(rowCount,columnCount,frozenRowCount)))` — cheap metadata for the tabs listing (and `frozenRowCount` for header auto-detection); **no cell data**.
+- Sheets `spreadsheets.get` with `fields=spreadsheetId,properties.title,sheets(properties(sheetId,title,index,sheetType,gridProperties(rowCount,columnCount,frozenRowCount)),charts(chartId))` — cheap metadata for the tabs listing (and `frozenRowCount` for header auto-detection, chart ids for the charts help line); **no cell data**.
 - Sheets `spreadsheets.get` with `includeGridData=true`, `ranges=[<window>]`, and `fields=sheets(data(rowData(values(formattedValue,userEnteredValue,effectiveValue,hyperlink,note,textFormatRuns(startIndex,format(link(uri)))))))` — the grid **plus** formulas (`userEnteredValue.formulaValue`), error values (`effectiveValue.errorValue`), embedded links and cell notes in one call (rather than a plain `values.get`, which would return only display text and silently drop links/notes). Only issued once a specific tab is being rendered. Covered by the `spreadsheets` scope; no new scope.
   - **Bounded default window**: with neither `--range` nor `--full`, the window is bounded to the render cap (`A1:<lastCol><maxRows+2>`, `lastCol` from the tab's `columnCount`) rather than the whole sheet — keeps the read context-sized and fast on tall sheets. `--full` fetches the whole tab; an explicit `--range` is honored verbatim. Trailing fully-empty rows padded by the bounded window are trimmed.
   - **With an export flag** the window is the whole tab (as `--full`) or the explicit `--range`,
@@ -149,13 +149,14 @@ Built from the current result:
 - Multi-tab, no tab picked → `sheets read <id> --tab <name>` for each of the first few tab titles.
 - Grid rendered → `sheets read <id> --tab <t> --range <A1>` to scope, `--full` when row-capped, `--header-row` to promote headers (only when not already set).
 - When links were resolved → an `N embedded link(s) resolved inline as markdown` line.
-- Review comments funnel → `sheets comments <id>` (Drive comments; see below).
+- Review comments funnel → `sheets comments <id>` (Drive comments; see below). Writing them — `sheets comment-add` / `comment-reply` / `comment-resolve` — is [docs-comments-write.md](docs-comments-write.md).
 - When the spreadsheet has non-grid sheets (charts): `N chart sheet(s) not listed here; run `sheets tabs <id>` for every sheet` ([sheets-tabs.md](sheets-tabs.md)). Only upstream's `OBJECT` sheets are called charts; any other non-grid sheet (a data-source sheet) is counted as `N other non-grid sheet(s)`. The same line is a suggestion on `TAB_NOT_FOUND`, where a chart sheet's title is the likely miss.
 - Version history / provenance funnel → `drive revisions <id>` and `drive activity <id>` (Sheets' `spreadsheets.get` exposes no per-read revision id, so provenance is funnelled to Drive rather than inlined — see Follow-ups in the plan).
 - Formatted-values caveat line (see Errors/fidelity).
 - When `errors[]` is non-empty, **first**: "N cell(s) show formula errors — see errors[]".
 - When `formulas[]` was capped: `sheets read <id> --tab <t> --formulas` to see every formula in the grid.
 - When the grid render was capped and no export flag was given: `Save the whole tab: --csv-out or --json-out` ([preview-to-stdout-full-data-to-a-file](../principles.md#preview-to-stdout-full-data-to-a-file)). When one was given: the runnable `jq`/`head` line against the written path.
+- When the tab being read has charts overlaid on it: `N chart(s) on this tab; run `sheets charts <id> --tab <t>` to see what they plot` ([sheets-charts.md](sheets-charts.md)). Chart data itself is never rendered here.
 
 ## Errors & fidelity
 

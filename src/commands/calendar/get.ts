@@ -2,7 +2,7 @@ import { AxiError } from "axi-sdk-js";
 import type { calendar_v3 } from "googleapis";
 import { calendarClient, translateGoogleError } from "../../google/client.js";
 import { field, joinBlocks, renderHelp, renderList, renderObject } from "../../output/index.js";
-import { extractConference } from "./conference.js";
+import { conferenceObject, extractConference, joinHelpLine } from "./conference.js";
 import { formatEventTime } from "./dateish.js";
 import { availabilityOf } from "./availability.js";
 
@@ -145,11 +145,7 @@ export async function calendarGetCommand(account: string, args: string[]): Promi
   // trust. hangout_link stays in the details block above for back-compat.
   const conference = extractConference(event);
   if (conference && (conference.joinUrl || conference.provider || conference.entryPoints.length)) {
-    const confObj: Record<string, unknown> = {};
-    if (conference.provider) confObj.provider = conference.provider;
-    if (conference.joinUrl) confObj.join_url = conference.joinUrl;
-    if (conference.source) confObj.source = conference.source;
-    blocks.push(renderObject({ conference: confObj }));
+    blocks.push(renderObject({ conference: conferenceObject(conference) }));
     if (conference.entryPoints.length > 0) {
       const epSchema = [field("type"), field("uri"), field("label")];
       blocks.push(
@@ -233,13 +229,8 @@ export async function calendarGetCommand(account: string, args: string[]): Promi
   if (descResult.truncated || attendees.length > 20) {
     suggestions.push(`Run with --full to see complete description and all attendees`);
   }
-  if (conference?.joinUrl) {
-    const via =
-      conference.source === "description" || conference.source === "location"
-        ? ` (scraped from ${conference.source} — verify before use)`
-        : "";
-    suggestions.push(`Join ${conference.provider || "meeting"}: ${conference.joinUrl}${via}`);
-  }
+  const join = joinHelpLine(conference);
+  if (join) suggestions.push(join);
   if (event.htmlLink) {
     suggestions.push(`Open in browser: ${event.htmlLink}`);
   }

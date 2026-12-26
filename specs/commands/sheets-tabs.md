@@ -60,6 +60,14 @@ copied the other one's gid, so:
 One `spreadsheets.get` (properties only; no cell data). Lists **every** sheet in index order,
 grid and chart alike, with the properties this group can change. Cheap on any spreadsheet.
 
+The same read carries each sheet's chart ids (`charts(chartId)`, a few bytes per chart). When
+at least one grid sheet has a chart overlaid on it, the listing gains a last column, `charts`:
+the count per grid sheet (`0` for one without), empty for a chart sheet (it *is* a chart), and
+`help[]` gains `Run gws-axi sheets charts <id> to see what each chart plots`
+([sheets-charts.md](sheets-charts.md)). With no embedded chart anywhere the listing is the
+seven columns below, unchanged. Only `sheets tabs` adds the column; the listings in
+`tabs update` / `tabs delete` responses do not.
+
 ### `sheets tabs update` (write)
 
 One `spreadsheets.get` for the current properties, then one `updateSheetProperties` whose
@@ -130,6 +138,9 @@ help[3]:
   Run `gws-axi sheets tabs update 1AbC… <tab> --first|--title "<title>"|--hide|--freeze-rows 1 --account <email>` to move, rename, hide or freeze a tab
   Run `gws-axi sheets tabs delete 1AbC… <tab> --account <email>` to delete one
 ```
+
+With a chart on a grid sheet: `tabs[4]{gid,title,index,kind,hidden,frozen_rows,frozen_cols,charts}`,
+`0,Costs,0,grid,no,1,0,2` … `1190021,Chart1,3,chart,no,"","",""`.
 
 `kind` is `grid` or `chart` (upstream's `sheetType: OBJECT` — a sheet that holds one chart;
 data-source sheets, if ever seen, are `other`); `frozen_*` are empty (`""`, as TOON writes an

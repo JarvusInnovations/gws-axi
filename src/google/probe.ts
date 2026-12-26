@@ -248,6 +248,34 @@ async function probeChat(ctx: ProbeContext): Promise<ProbeResult> {
 }
 
 /**
+ * Meet: listing conference records needs no known id, so this is a real call.
+ * The list shows only meetings this account organized, kept 30 days — so an
+ * empty list is healthy, not a failure.
+ */
+async function probeMeet(ctx: ProbeContext): Promise<ProbeResult> {
+  const service: ServiceName = "meet";
+  if (!hasScope(ctx.tokens, SERVICE_SCOPES.meet)) {
+    return { service, status: "fail", detail: "scope not granted" };
+  }
+  const { status, body } = await gfetch(
+    "https://meet.googleapis.com/v2/conferenceRecords?pageSize=1",
+    ctx.accessToken,
+  );
+  if (status === 200) {
+    const records = (body as { conferenceRecords?: unknown[] }).conferenceRecords ?? [];
+    return {
+      service,
+      status: "ok",
+      detail:
+        records.length > 0
+          ? "conference records accessible"
+          : "0 conference records (lists only meetings this account organized, last 30 days)",
+    };
+  }
+  return classifyError(service, status, body);
+}
+
+/**
  * Presence checks for each ADDITIONAL_SCOPES entry — scopes layered on top of
  * a service's representative scope that are NOT implied by it. These are a
  * cheap token-string check (no API call). Each result is keyed to its parent
@@ -299,12 +327,13 @@ export async function probeAccount(
     accessToken: tokens.access_token,
   };
 
-  // Gmail, Calendar, Drive, Chat are independent — run in parallel.
-  const [gmail, calendar, drive, chat] = await Promise.all([
+  // Gmail, Calendar, Drive, Chat, Meet are independent — run in parallel.
+  const [gmail, calendar, drive, chat, meet] = await Promise.all([
     probeGmail(ctx).catch((e) => errorResult("gmail", e)),
     probeCalendar(ctx).catch((e) => errorResult("calendar", e)),
     probeDrive(ctx).catch((e) => errorResult("drive", e)),
     probeChat(ctx).catch((e) => errorResult("chat", e)),
+    probeMeet(ctx).catch((e) => errorResult("meet", e)),
   ]);
 
   const driveOk = drive.status === "ok";
@@ -312,7 +341,7 @@ export async function probeAccount(
   const slides = probeSlides(ctx, driveOk);
   const sheets = probeSheets(ctx, driveOk);
 
-  return [gmail, calendar, docs, drive, slides, sheets, chat, ...probeAdditionalScopes(ctx)];
+  return [gmail, calendar, docs, drive, slides, sheets, chat, meet, ...probeAdditionalScopes(ctx)];
 }
 
 function errorResult(service: ServiceName, err: unknown): ProbeResult {

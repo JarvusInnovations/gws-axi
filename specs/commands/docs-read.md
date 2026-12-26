@@ -48,7 +48,7 @@ When a tab is rendered: either an inline `content` block of GitHub-flavored mark
 
 The rendering is the inverse of the [markdown-to-doc](../behaviors/markdown-to-doc.md) mapping, so Markdown written by `docs write` reads back as the same Markdown. In particular:
 
-- A paragraph whose every run is in a monospace font is a code block; consecutive ones form one fenced block.
+- A paragraph whose every run is in a monospace font is a code block; consecutive ones form one fenced block. Blank lines inside the block, and where two shaded blocks meet, follow [markdown-to-doc § Code blocks](../behaviors/markdown-to-doc.md#code-blocks); the lines inside a fence are emitted exactly.
 - A non-list paragraph indented at both start and end is a blockquote (`>`).
 - A list whose preset is the checkbox renders `- [ ] item` (the API exposes no checked state — #84). Because that is silently wrong about checked items, a read with any checklist items carries a `help[]` line naming the count and saying their state is only visible in the Doc.
 - A vertical tab (`\u000b`) inside a paragraph is a hard line break (two trailing spaces, newline).
@@ -82,7 +82,7 @@ Built from the current result, always including the version-history funnel:
 - View full version history: `gws-axi docs revisions <documentId>`.
 - Fetch a past version's content: `gws-axi docs download <documentId> --revision <id>` (using a real id from the recent-revisions block).
 - Compare two versions: `gws-axi docs diff <documentId> <revA> <revB>`.
-- Existing suggestions retained: save/expand when truncated, image-placeholder note, higher-fidelity markdown via `docs download --as text/markdown`, `docs find`, `docs comments`.
+- Existing suggestions retained: save/expand when truncated, image-placeholder note, higher-fidelity markdown via `docs download --as text/markdown`, `docs find`, `docs comments` (its write side, `docs comment-add` / `comment-reply` / `comment-resolve`, is [docs-comments-write.md](docs-comments-write.md)).
 - The native-revision completeness caveat line (see Recent revisions).
 
 ## Errors

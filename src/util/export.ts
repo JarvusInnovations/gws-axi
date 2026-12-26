@@ -172,7 +172,8 @@ export function writeExport(
   req: ExportRequest,
   kind: string,
   data: string,
-  meta: { rows: number; cols: number },
+  /** Rows and columns for a table; `label` for a single record (`chart 123`). */
+  meta: { rows: number; cols: number } | { label: string },
   now?: Date,
 ): ExportOutcome {
   const resolved = resolveExportPath(req, kind, now);
@@ -203,7 +204,7 @@ export function writeExport(
   return {
     ok: true,
     path,
-    wrote: `${path} (${meta.rows} rows, ${meta.cols} cols${overwrote ? ", overwrote" : ""})`,
+    wrote: `${path} (${"label" in meta ? meta.label : `${meta.rows} rows, ${meta.cols} cols`}${overwrote ? ", overwrote" : ""})`,
     helpLine: exportHelpLine(req.format, path),
   };
 }

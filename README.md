@@ -1,6 +1,6 @@
 # gws-axi
 
-Agent-ergonomic CLI for Google Workspace — Gmail, Calendar, Docs, Drive, Slides, Sheets, and Chat behind a single command, built to the [AXI standard](https://axi.md): [TOON](https://toonformat.dev/)-formatted output, contextual next-step suggestions, idempotent mutations, and multi-account safety by default.
+Agent-ergonomic CLI for Google Workspace — Gmail, Calendar, Docs, Drive, Slides, Sheets, Chat, and Meet behind a single command, built to the [AXI standard](https://axi.md): [TOON](https://toonformat.dev/)-formatted output, contextual next-step suggestions, idempotent mutations, and multi-account safety by default.
 
 Designed for use by AI agents. Every response is structured, every error names a specific fix, and write operations lock to the explicit account when multiple are authenticated — so two agents in parallel sessions can't silently touch the wrong mailbox.
 
@@ -24,25 +24,27 @@ Designed for use by AI agents. Every response is structured, every error names a
   - [Docs](#docs) · [Reading](#reading-docs) · [Writing Markdown](#writing-markdown) · [Tabs](#tabs) · [Editing in place](#editing-in-place)
   - [Drive](#drive)
   - [Slides](#slides)
-  - [Sheets](#sheets) · [Reading](#reading-sheets) · [Querying](#querying-a-sheet) · [Writing values](#writing-values) · [Rows and columns](#rows-and-columns) · [Notes](#cell-notes) · [Tabs](#sheet-tabs)
+  - [Sheets](#sheets) · [Reading](#reading-sheets) · [Querying](#querying-a-sheet) · [Writing values](#writing-values) · [Rows and columns](#rows-and-columns) · [Notes](#cell-notes) · [Tabs](#sheet-tabs) · [Charts](#charts)
   - [Chat](#chat)
+  - [Meet](#meet)
 - [Known issues & roadmap](#known-issues--roadmap)
 - [Design docs](#design-docs)
 - [Contributing](#contributing) · [License](#license)
 
 ## Status
 
-Read coverage is complete across all seven services; write coverage is rolling out service by service.
+Read coverage is complete across all eight services; write coverage is rolling out service by service.
 
 | Service | Reads | Writes |
 | --- | --- | --- |
 | **Calendar** | ✅ events · get · calendars · search · freebusy | ✅ create · update · delete · respond |
 | **Gmail** | ✅ search · read · labels · download | ✅ triage · draft · labels · filters &nbsp;·&nbsp; ✋ `send` out of scope |
-| **Docs** | ✅ read · find · comments · download · revisions · diff · tabs | ✅ create · write · append · replace-text · edit-cell · tabs update/delete &nbsp;·&nbsp; 🚧 insert-text · delete-range · style-text · style-paragraph · insert-table · comment writes |
+| **Docs** | ✅ read · find · comments · download · revisions · diff · tabs | ✅ create · write · append · replace-text · edit-cell · tabs update/delete · comment-add · comment-reply · comment-resolve &nbsp;·&nbsp; 🚧 insert-text · delete-range · style-text · style-paragraph · insert-table |
 | **Drive** | ✅ ls · get · search · permissions · download · revisions · activity | ✅ upload · mkdir · rename · move · trash · untrash · share · unshare &nbsp;·&nbsp; 🚧 create · copy &nbsp;·&nbsp; ✋ permanent delete |
-| **Slides** | ✅ get · page · summarize · comments | ✅ skip · unskip &nbsp;·&nbsp; 🚧 create · update |
-| **Sheets** | ✅ read · query · cell · comments · tabs | ✅ update · append · clear · create · add-tab · note · tabs update · tabs delete · insert-rows / insert-cols · delete-rows / delete-cols |
+| **Slides** | ✅ get · page · summarize · comments | ✅ skip · unskip · comment-add · comment-reply · comment-resolve &nbsp;·&nbsp; 🚧 create · update |
+| **Sheets** | ✅ read · query · cell · comments · tabs · charts | ✅ update · append · clear · create · add-tab · note · tabs update · tabs delete · insert-rows / insert-cols · delete-rows / delete-cols · chart-add · chart-update · chart-move · chart-remove · comment-add · comment-reply · comment-resolve |
 | **Chat** | ✅ spaces · messages · search · members · download · wait · watch | ✅ send · react · unreact · mark-read · mark-unread |
+| **Meet** | ✅ records · transcript · search · participants · recordings | ✋ read-only by design |
 
 <sub>✅ shipped · 🚧 planned · ✋ out of scope by design</sub>
 
@@ -159,7 +161,7 @@ help[2]:
 
 Errors are structured too: a stable `code` (`ACCOUNT_REQUIRED`, `SCOPE_MISSING`, `MULTIPLE_MATCHES`, …) and suggestions naming the fix. An unknown flag is an error, never silently ignored — a misspelled `--free` can't be reported as a success that didn't do what was asked.
 
-When a result can outgrow what fits on screen ([`sheets read`](#reading-sheets) and [`sheets query`](#querying-a-sheet) today), `--json-out` or `--csv-out` saves the whole of it to a file while the screen shows the usual preview. These are the only flags that take their value with `=`: `--csv-out=./q4.csv` writes there, and a bare `--csv-out` writes to an owner-only folder in the OS temp dir (`gws-axi-<uid>/`) — gws-axi refuses that folder if anyone else owns it or can read it, and never writes through an existing file or link. The response names the file, its row and column counts and its columns, and gives a `jq` or `head` command for it; an explicit path that replaced a file says `overwrote`.
+When a result can outgrow what fits on screen ([`sheets read`](#reading-sheets), [`sheets query`](#querying-a-sheet) and [`meet transcript`](#meet)), `--json-out` or `--csv-out` saves the whole of it to a file while the screen shows the usual preview; [`sheets charts <id> <chartId> --json-out`](#charts) saves one chart's raw spec the same way. These flags, and `--new-sheet[=<title>]` on the chart writes, are the only ones that take their value with `=`: `--csv-out=./q4.csv` writes there, and a bare `--csv-out` writes to an owner-only folder in the OS temp dir (`gws-axi-<uid>/`) — gws-axi refuses that folder if anyone else owns it or can read it, and never writes through an existing file or link. The response names the file, its row and column counts and its columns, and gives a `jq` or `head` command for it; an explicit path that replaced a file says `overwrote`.
 
 ### Accounts
 
@@ -215,7 +217,7 @@ gws-axi auth publish                     # walk Testing → Production to retire
 gws-axi doctor                           # prerequisites + setup + live API probes
 ```
 
-When a new feature needs a scope your account doesn't have yet, the command fails with `SCOPE_MISSING` and `doctor` names the account to re-auth — run `gws-axi auth login --account <email>` once to re-consent.
+When a new feature needs a scope your account doesn't have yet, the command fails with `SCOPE_MISSING` and `doctor` names the account to re-auth — run `gws-axi auth login --account <email>` once to re-consent. When the feature also needs a new API (Meet did), run `gws-axi auth setup` first; it enables the API and keeps you signed in.
 
 #### Signing in from a phone or remote machine
 
@@ -269,6 +271,9 @@ gws-axi calendar update <event-id> \
 
 gws-axi calendar update <event-id> --add-attendees eve@example.com   # or --remove-attendees / --replace-attendees
 
+gws-axi calendar create --summary "Core team" --start 2026-04-22T16:00 --duration 1h --meet
+gws-axi calendar update <event-id> --meet      # or --no-meet to take a Google Meet off
+
 gws-axi calendar delete <event-id>       # idempotent (404/410 → noop)
 
 gws-axi calendar respond <event-id> --response accepted
@@ -277,6 +282,8 @@ gws-axi calendar respond <event-id> --response accepted
 Writes default `--send-updates` to `none` so agent-created events don't spam attendees. Pass `--send-updates all` for production-style invite behavior. `--free` / `--busy` set whether the event blocks your availability.
 
 Optional guests: `create --optional-attendees bob@example.com` and `update --add-optional-attendees bob@example.com` (the latter also switches a required guest to optional); `get` marks them in its `optional` column. `create` with guests puts you (the signed-in account) on the guest list as accepted and required, the way the Calendar UI does; the API alone leaves the organizer off. Pass `--no-self` to organize without being a guest. The output's `self_attendee` says which happened (`added`, `already listed`, `omitted (--no-self)`, `n/a (no guests)`). If `update --remove-attendees` or `--replace-attendees` takes you off the guest list of an event you organize, the update still runs and prints a `warning` with the command that adds you back.
+
+Google Meet: **events created with guests now get a Meet when your Calendar setting "Automatically add Google Meet video conferences to events I create" is on**, matching the Calendar UI. (The API attaches a conference only when asked, so before this a CLI-made event never had one.) The same happens when `update` gives an event with no guests its first one. `--meet` attaches a Meet whatever the setting or guests, and is a no-op if the event already has a conference; `--no-meet` attaches nothing on `create` and removes a Google Meet on `update` (a third-party add-on conference is refused, not removed). The output's `meet` says what happened and why (`added (calendar auto-add setting)`, `added (--meet)`, `kept (already had Google Meet)`, `removed (--no-meet)`, `none (auto-add off)`, …), and a `conference` block gives the join link, as `get` does. No new permission is needed.
 
 Every time is shown with your local offset, whatever zone the calendar or event was set in; a differing zone is noted (`set in <zone>`) rather than applied. Join links for Teams, Zoom, and Webex meetings organized outside Google are often only in the description — gws-axi pulls them from there and says when it did (`conference_source`).
 
@@ -345,7 +352,7 @@ Draft bodies are Markdown, sent as HTML; `--plain` sends the body as literal tex
 gws-axi docs read <documentId>                    # full Doc as markdown (+ recent revisions inline)
 gws-axi docs read <documentId> --tab t.0 --out ./tab.md   # one tab, written to a file
 gws-axi docs find <documentId> --query "deadline" # search inside one Doc, tables included
-gws-axi docs comments <documentId>                # threaded comments + suggestions
+gws-axi docs comments <documentId>                # threaded comments + replies (writes: see Comments below)
 gws-axi docs revisions <documentId>               # version history (id, modified, author)
 gws-axi docs diff <documentId> <revA> [revB]      # unified diff between two revisions (revB defaults to head)
 gws-axi docs download <documentId> --as application/pdf   # native export (pdf, docx, odt, txt, html, epub, rtf)
@@ -368,6 +375,7 @@ gws-axi docs append <documentId> --content "## Update" --tab t.0 --account you@e
 What the converter handles:
 
 - **Text:** headings, emphasis, code, links, lists, tasks, quotes, images by URL, footnotes.
+- **Code blocks:** each line is a monospace paragraph, shaded light gray, with no gap between lines, so the block reads as one unit; blank lines are kept. It is not Docs' native code block, which the API can't create, so the language is dropped and listed under `lossy[]`. For native blocks with their language, `drive upload --convert` builds a new Doc with Google's importer.
 - **Rules and page breaks:** `---` is a rule; two in a row (blank lines between) are a page break.
 - **Tables:** `<br>` and `- item` lines inside cells; merged cells in the [`marked-extended-tables`](https://github.com/calculuschild/marked-extended-tables) syntax (`| wide |||` spans columns, `| ^|` continues the cell above, several header rows); and column widths from a hint on the line above the table — `<!-- cols: 1 3 -->`, `<!-- cols: 25% 75% -->`, or `<!-- cols: fit 1 -->` to size a column to its content. `docs read` writes these hints back.
 - **Frontmatter:** a leading YAML block is metadata, not content. It is stripped and reported by default; `--frontmatter keep` writes it as text, `--frontmatter table` as a label/value table at the top. `drive upload --convert` strips it too.
@@ -396,6 +404,19 @@ gws-axi docs edit-cell <documentId> --row "State" --text "**Refining**" --accoun
 `docs replace-text` is the surgical alternative to rewriting a tab: a literal find/replace scoped to one tab, keeping every style around it (a bold cell stays bold). It counts matches first — more than one is refused unless `--all`, none is `action: no_match` — and lists each occurrence as it read before the change. `--ignore-case` relaxes the match; `--replace ""` deletes.
 
 `docs edit-cell` replaces one table cell, found by the label in its row's first cell (or `#n` for a row number), with `--table n` / `--col n` to pick others. The cell gets the same Markdown handling as a new table's cells; column widths and every other cell are left alone. The response shows the cell's previous content, so the undo is one command.
+
+#### Comments
+
+```bash
+gws-axi docs comment-add <documentId> "Is this still true?" --quote "launch in Q3" --account you@example.com   # anchored to that text
+gws-axi docs comment-add <documentId> "Reviewed, looks good" --account you@example.com                        # file-level comment
+gws-axi docs comment-reply <documentId> <commentId> "Fixed in v3" --account you@example.com
+gws-axi docs comment-resolve <documentId> <commentId> --message "Done" --account you@example.com             # --reopen to reopen
+```
+
+`comment-add --quote` anchors the comment to that exact text, the way the editor does. The quote must match once (case-sensitive, within one paragraph; every tab is searched unless `--tab`); no match or several is an error that writes nothing and lists the candidates, and `--occurrence n` picks one. Without `--quote` the comment is file-level, attached to no text, and the output says so (`anchored: no`). `sheets` and `slides` have the same three verbs, but their `comment-add` is always file-level: Google's APIs can't anchor a comment to a cell or a slide.
+
+Each write reads the thread first, because every comment emails the people on it. Posting the same comment or reply twice is `action: unchanged` unless `--allow-duplicate`, and resolving a resolved thread changes nothing. A reply to a resolved thread would reopen it, so it needs `--reopen`. Text is sent as written. `+name@example.com` or `@name@example.com` in it is a mention and notifies that person; a bare address is not a mention. Every response shows the thread as `docs comments` prints it.
 
 ### Drive
 
@@ -538,6 +559,33 @@ gws-axi sheets tabs delete <id> Archive --account <email>                       
 
 `tabs update` sends only what differs (`action: unchanged` otherwise) and prints an undo line. `tabs delete` records how many populated cells the tab held and reports, with a fix line each, the formulas on other tabs it broke; the content stays in version history.
 
+#### Charts
+
+`sheets charts` lists every chart in a spreadsheet, embedded on a tab or on a chart sheet of its own: its kind in plain words (`stacked column`, `donut`, `line`), the tab it sits on, its anchor cell, and the cells it reads, tab-qualified. Pass a chart's id for its series with their header text, axis titles, legend, stacking and position. `sheets tabs` shows a `charts` count per tab when any tab has one, and `sheets read` says when the tab you read has charts.
+
+```bash
+gws-axi sheets charts <id>                    # every chart: id, title, type, tab, anchor, source ranges
+gws-axi sheets charts <id> --tab Costs        # only the charts sitting on that tab
+gws-axi sheets charts <id> <chartId>          # one chart: series + header text, axes, legend, position
+gws-axi sheets charts <id> <chartId> --json-out=chart.json   # its raw spec, for --spec
+```
+
+Charts are written in the same words the listing prints: a type, a range for the labels, a range per series.
+
+```bash
+gws-axi sheets chart-add <id> --type column --domain 'Costs!A1:A7' --series 'Costs!B1:B7' --series 'Costs!C1:C7' \
+  --title "Sales vs costs" --account you@example.com            # placed right of the data, never on it
+gws-axi sheets chart-add <id> --type donut --domain 'Costs!A1:A7' --series 'Costs!D1:D7' --new-sheet="Unit share" --account you@example.com
+gws-axi sheets chart-add <id> --spec histogram.json --at 'Costs!H2' --account you@example.com   # any kind, from a ChartSpec file
+gws-axi sheets chart-update <id> <chartId> --type "stacked column" --title "Q1" --account you@example.com
+gws-axi sheets chart-move <id> <chartId> --at 'Summary!B3' --size 800x500 --account you@example.com
+gws-axi sheets chart-remove <id> <chartId> --account you@example.com   # saves the chart to a temp file first
+```
+
+Every chart write checks its ranges first (one row or column each, every series as long as the domain, which Sheets itself does not check), reads the chart back and prints it as `sheets charts` would, and takes `--dry-run` to print the request without sending it. `chart-update` changes only what you name and keeps the rest of the chart's styling; `--type` stays within a family (column to bar, pie to donut). `chart-remove` prints the command that puts the chart back from its saved copy. A chart moved off or removed from a chart sheet takes that sheet with it.
+
+<sub>Basic and pie charts are decoded and written by flag; other kinds (treemap, histogram, …) show their kind and source ranges, and are written with `--spec`. Styling (colors, fonts, data labels, trendlines) goes through `--spec` too. A chart whose source sheet was deleted shows `source: none`, because Sheets empties its ranges.</sub>
+
 ### Chat
 
 Reads Google Chat over the ordinary Chat API — no Workspace Developer Preview enrollment, and it works for personal `@gmail.com` accounts as well as Workspace ones.
@@ -574,21 +622,48 @@ Conversations are addressed by id (from `chat spaces`) or by `--with <email>` �
 
 <sub>`chat send` posts immediately to **one** conversation and can't be undone from gws-axi. The body is Markdown; mention someone with `@` + their email (`@bob@example.com`) — they must be in the conversation, or nothing is sent. Pass `--request-id` to make a send safe to retry — a second send with the same id posts nothing. `--file <path>` (repeatable, up to 200 MB each) attaches files, and then the text is optional; files are checked before anything is uploaded, and a retry with the same `--request-id` uploads nothing. Sending needs a Chat app configured on your Google Cloud project (Chat API → Configuration); its name appears beside each message. Marking read is conversation-level only: Google's API can't mark a thread read.</sub>
 
+### Meet
+
+Reads Google Meet conference records over the Meet REST API: find a meeting, read its transcript with speakers named, search it, and see who attended. The transcript comes from the API's structured entries, which arrive well before the Docs transcript Meet saves to the organizer's Drive (and arrive when that Doc does not).
+
+```bash
+gws-axi meet records                              # conferences you organized, newest first
+gws-axi meet records --since -7d --live           # --since/--until on start time; --live = still running
+gws-axi meet records --event <calendar-event-id>  # every occurrence of an event's meeting
+gws-axi meet transcript abc-mnop-xyz              # latest conference of a code: speaker + text turns
+gws-axi meet transcript <record> --times          # add each turn's start time
+gws-axi meet transcript <record> --raw            # every entry, start and end to the millisecond
+gws-axi meet transcript <record> --since 14:05 --until 14:20 --times   # clock times on the meeting's day
+gws-axi meet transcript <record> --after <last_entry>   # what was said since the last call
+gws-axi meet transcript <record> --out ./notes/   # whole transcript as Markdown; prints a summary only
+gws-axi meet transcript <record> --json-out       # every entry as JSON beside the preview
+gws-axi meet search <record> budget --context 3   # matching entries with the lines around them
+gws-axi meet participants <record> --sessions     # who attended, joins and leaves, time present
+gws-axi meet recordings <record>                  # Drive file ids of recordings
+```
+
+A meeting is named by a record id (from `meet records`), a meeting code or Meet URL (the latest conference of that code is read, and the others are listed), or `--event <id>` (a one-off event reads the conference nearest its time).
+
+<sub>Known limits, all from Google: Meet lists **only conferences the signed-in account organized**, not meetings you merely attended; conference records and transcript entries are **deleted 30 days** after a conference ends; a transcript exists only if someone **turned on transcription**; and speakers are only as good as sign-in — guests who are not signed in show under the name they typed, phone participants as a redacted number. While transcription is still running, a transcript read is labelled partial, and `--after <last_entry>` fetches what was said since. Google does not document whether entries are served before transcription ends.</sub>
+
+<sub>Meet adds one scope, `meetings.space.readonly` (read-only, Google-classified sensitive), and one API. Existing installs run `gws-axi auth setup` once (it enables the Meet API and keeps you signed in), then each account re-consents with `gws-axi auth login --account <email>`. Until then, `meet` commands say exactly that and make no call.</sub>
+
 ## Known issues & roadmap
 
 - **Gmail `send`**: intentionally unsupported — gws-axi drafts mail but leaves sending to a human in the Gmail UI. See [Gmail](#gmail).
-- **Docs writes**: `create` / `write` / `append` (Markdown into one tab), `replace-text`, `edit-cell` and `tabs` management are shipped; positional edits (`insert-text`, `delete-range`, `style-*`, `insert-table`) and comment writes are scaffolded as `NOT_IMPLEMENTED`.
+- **Docs writes**: `create` / `write` / `append` (Markdown into one tab), `replace-text`, `edit-cell` and `tabs` management are shipped; comment writes (`comment-add`, `comment-reply`, `comment-resolve`) are shipped; positional edits (`insert-text`, `delete-range`, `style-*`, `insert-table`) are scaffolded as `NOT_IMPLEMENTED`.
 - **Docs API gaps** — Docs has these, and Google's own importer (`drive upload --convert`) produces them, but the Docs API can't write them, so the Markdown writers can't either. Each write lists what it dropped under `lossy[]`; each gap is tracked until Google adds it ([`upstream-blocked`](https://github.com/JarvusInnovations/gws-axi/labels/upstream-blocked)):
-  - native code blocks and their language — written as monospace lines ([#83](https://github.com/JarvusInnovations/gws-axi/issues/83))
+  - native code blocks and their language — written as shaded monospace lines with no gap between them ([#83](https://github.com/JarvusInnovations/gws-axi/issues/83))
   - checked tasks — written unchecked, and `docs read` can't see the state either ([#84](https://github.com/JarvusInnovations/gws-axi/issues/84))
   - image alt text ([#85](https://github.com/JarvusInnovations/gws-axi/issues/85))
   - a native horizontal rule — written as a bordered empty paragraph ([#86](https://github.com/JarvusInnovations/gws-axi/issues/86))
 - **Revision exports cover every tab**: `docs diff` and `docs download --revision` export the whole Doc, so on a multi-tab Doc they include all tabs ([#110](https://github.com/JarvusInnovations/gws-axi/issues/110)).
 - **Drive writes**: `upload`, `mkdir`, `rename`, `move`, `trash`, `untrash`, `share`, and `unshare` are shipped; `create` / `copy` are still scaffolded as `NOT_IMPLEMENTED`. There is no permanent delete by design — `trash` is reversible for 30 days.
 - **Slides writes**: `skip` / `unskip` (hide slides in presentation mode) are shipped; `create` / `update` are still scaffolded as `NOT_IMPLEMENTED`.
-- **Sheets writes** set values, plus tab properties through `sheets tabs`: no formatting, widths, or validation yet. Rows and columns can be inserted and deleted, not moved, resized, hidden or grouped. Tabs can be renamed, moved, hidden, frozen and deleted (`sheets tabs`), but not colored, copied or protected. Sheets exposes no revision id, so the undo is the `written[]` block plus the editor's version history.
-- **Sheets notes**: `sheets note` writes one cell's note per call; there is no batch form. Comments (`sheets comments`) are read-only.
+- **Sheets writes** set values, plus tab properties through `sheets tabs` and charts through `chart-add` / `chart-update` / `chart-move` / `chart-remove`: no formatting, widths, or validation yet. Chart styling is written only through a raw `--spec` file. Rows and columns can be inserted and deleted, not moved, resized, hidden or grouped. Tabs can be renamed, moved, hidden, frozen and deleted (`sheets tabs`), but not colored, copied or protected. Sheets exposes no revision id, so the undo is the `written[]` block plus the editor's version history.
+- **Sheets notes**: `sheets note` writes one cell's note per call; there is no batch form. Comments are read with `sheets comments` and written with `sheets comment-add` / `comment-reply` / `comment-resolve` (file-level only: no cell anchoring).
 - **Sheets query** reads one tab per query; the language has no joins. Values in the preview are the sheet's formatted text, and the JSON export holds the raw values.
+- **Meet** is read-only and sees only conferences the account organized, for 30 days. Transcripts read during a meeting are partial; whether the API serves entries before transcription ends is not yet verified live.
 - **Testing-mode tokens** still expire every 7 days *if* you haven't published your OAuth app yet. Run `gws-axi auth publish` for the walkthrough — it covers the single-developer Production flow and removes the expiry once you've re-auth'd each account.
 
 ## Design docs

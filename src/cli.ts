@@ -12,16 +12,17 @@ import { driveCommand } from "./commands/drive.js";
 import { slidesCommand } from "./commands/slides.js";
 import { sheetsCommand } from "./commands/sheets.js";
 import { chatCommand } from "./commands/chat.js";
+import { meetCommand } from "./commands/meet.js";
 import { setupCommand, SETUP_HELP } from "./commands/setup.js";
 
 const DESCRIPTION =
-  "Agent ergonomic CLI for Google Workspace. Unified interface for Gmail, Calendar, Docs, Drive, Slides, Sheets, and Chat with agent-guided OAuth setup.";
+  "Agent ergonomic CLI for Google Workspace. Unified interface for Gmail, Calendar, Docs, Drive, Slides, Sheets, Chat, and Meet with agent-guided OAuth setup.";
 
 const VERSION = readPackageVersion();
 
 export const TOP_HELP = `usage: gws-axi [command] [args] [flags]
-commands[11]:
-  (none)=home, auth, doctor, calendar, gmail, docs, drive, slides, sheets, chat, setup
+commands[12]:
+  (none)=home, auth, doctor, calendar, gmail, docs, drive, slides, sheets, chat, meet, setup
 flags[2]:
   --help, -v/-V/--version
 examples:
@@ -32,7 +33,9 @@ examples:
   gws-axi setup hooks
 notes:
   Long results are capped previews. Where one can run past its cap, --json-out[=<path>]
-  or --csv-out[=<path>] writes all of it to a file (sheets read, sheets query).
+  or --csv-out[=<path>] writes all of it to a file (sheets read, sheets query,
+  meet transcript). Writes that are hard to check by eye take --dry-run (the
+  sheets chart-* verbs).
 `;
 
 // Services that have real subcommand dispatchers handle --help themselves
@@ -60,6 +63,7 @@ export async function main(): Promise<void> {
       slides: slidesCommand,
       sheets: sheetsCommand,
       chat: chatCommand,
+      meet: meetCommand,
       setup: setupCommand,
     },
     getCommandHelp: (command) => COMMAND_HELP[command],
