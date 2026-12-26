@@ -10,8 +10,7 @@ has no writes.
 The point of the service is speed and fidelity on transcripts. The Docs transcript Meet saves
 to the organizer's Drive can take a while to appear, and sometimes does not appear at all. The
 structured transcript entries the API serves are the same speech, speaker-attributed and
-timestamped, and are the source this service reads. Not the Docs transcript, because it can
-take a while to appear and sometimes does not appear at all. A transcript is rendered for an agent to
+timestamped, and are the source this service reads. A transcript is rendered for an agent to
 read and quote: compact by default, with times and full-resolution timestamps on request, and
 the whole of it in a file when it is too long for one turn (issue #158).
 

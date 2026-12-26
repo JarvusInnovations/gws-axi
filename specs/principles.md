@@ -114,8 +114,6 @@ With 2+ accounts authenticated, **write** operations REQUIRE an explicit account
 
 > **Why:** In shared-config parallel sessions, one session flipping the default must never cause another's write to land on the wrong account. A little friction on writes buys zero silent wrong-account mutations. Reads are reversible, so they keep the convenience. An environment pin satisfies the rule rather than bypassing it: it is set once, out of band, by the operator configuring the session — and unlike the default, no other session can change it.
 
-Not the default account for writes, because another session sharing the config can change the default while this one runs.
-
 ## env-pins-context-never-expands-capability
 
 An environment variable may only **pin ambient context** the operator has already decided out of band — which account to act as, where config lives. It never enables a capability, unlocks a behavior unreachable by flag, or turns something on as a side effect. And every choice an env var makes is echoed in the output that acted on it (`account_source: env`), so the reader can see it.
@@ -135,8 +133,6 @@ The account storage key is always the OAuth ID-token `email` claim (lowercased),
 Ship BYO-only — each user brings their own Google Cloud OAuth client. No embedded shared client. Do not add one without hitting a documented re-assessment trigger (see `docs/shared-client-future.md`).
 
 > **Why:** A shared client carrying Gmail scopes requires perpetual, costly CASA security audits with suspension risk on miss; BYO confines suspension blast-radius to one user and removes all ongoing compliance overhead. Ship-first, verify-later.
-
-Why, and the options weighed: [0001](decisions/0001-byo-oauth-client-only.md).
 
 ## never-auto-launch-browsers
 
@@ -161,8 +157,6 @@ Cross-cutting rules live in exactly one place and every call site routes through
 Gmail `send` is intentionally NOT implemented — it short-circuits with `NOT_SUPPORTED`, redirecting to `draft`. This is a product boundary enforced in code, not a token limitation (the granted `gmail.modify` token *is* send-capable). Do not "implement" send.
 
 > **Why:** No Gmail scope grants drafting + label edits while withholding send, so the safety boundary "agent composes, human sends" can't be drawn with scopes — it's drawn in code instead. Crossing it would let an agent send mail unsupervised.
-
-Not a `send` verb, because no Gmail scope allows drafting while withholding send, so only the code can keep a person between the agent and the recipient.
 
 This is a rule about Gmail, where a draft exists for the human to review and release — not a general "gws-axi never sends". `chat send` is implemented, deliberately, because Google Chat has no draft to stop at; the reasoning and the safeguards that replace the review step are in [commands/chat-send.md](commands/chat-send.md#why-chat-sends-when-gmail-does-not). Neither command is to be "aligned" with the other.
 
@@ -190,5 +184,3 @@ format from a path's extension or a `--format` selector: the flag names the form
 > [kunchenguid/axi#32](https://github.com/kunchenguid/axi/issues/32); AXI itself does not
 > prescribe it, so it is a gws-axi rule, applied only where a command's payload can exceed
 > its cap.
-
-Not a `--json` dump to stdout or a re-query with `--full`, because both put the whole payload in the context window the preview exists to protect.
