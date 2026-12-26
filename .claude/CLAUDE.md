@@ -27,6 +27,8 @@ Tool versions are pinned in `.tool-versions` (bun 1.3.11 / nodejs 22.22.0 via as
 
 ## Key design decisions
 
+The rules themselves live in the specs; the bullets below are a quick orientation. When a future discussion weighs real options at length, its reasoning goes in a decision record under `specs/decisions/` (per the specops decision-record protocol); none exist yet.
+
 - **AXI principles**: TOON output, minimal default schemas, contextual `help[]` suggestions, idempotent mutations, structured errors — see `docs/design.md`
 - **BYO OAuth client** (single-user, no shared client) — see `docs/shared-client-future.md` for when/if we ship a public shared client
 - **Multi-account**: one OAuth client handles many accounts (each added as a test user). Write operations require explicit `--account <email>` when 2+ accounts are authenticated — prevents silent wrong-account mutations. Reads default to `default_account` from `config.json`. Central rule lives in `resolveAccount()` in `src/google/account.ts`.
@@ -59,13 +61,43 @@ Tool versions are pinned in `.tool-versions` (bun 1.3.11 / nodejs 22.22.0 via as
 
 ## Spec-driven development (specops)
 
-This repo uses [specops](https://github.com/JarvusInnovations/specops): **specs are the source of truth; code follows.** Start every feature by updating `specs/`, not by editing code.
+This project uses spec-driven development. `specs/` is the source of truth for what
+*should be true*; `plans/` is the work-in-flight DAG that bridges specs to merged code.
+The **specops** skill carries the full methodology — invoke it (the skill triggers on
+"spec", "plan", starting a feature, etc.) before writing specs, planning, or building.
 
-- `specs/` — the authoritative desired state. `specs/principles.md` (decisive cross-cutting rules — read these first), `specs/architecture.md` (structure/models), `specs/api/conventions.md` (cross-command contracts), `specs/commands/<service>-<cmd>.md` (per-command). Read the relevant spec before implementing; if it's ambiguous or wrong, fix the spec, don't work around it in code.
-- `plans/` — work-in-flight as a micro-DAG (motion, not state). A chunk of work starts with a plan file (`status: planned`), flips to `in-progress`, and the last commit before merge flips it to `done` with `pr:` + checked validation. Protocol: `.agents/skills/specops/references/plans-protocol.md`.
-- Plans dashboard: `.agents/skills/specops/scripts/specops` (also `next`, `dag`). A project SessionStart hook in `.claude/settings.json` loads it each session.
-- **Spec drift auditing**: run `/audit-spec-drift` to launch the auditor comparing `specs/` against the implementation.
-- Spec↔code divergence is a bug, not debt — a PR that changes behavior updates the spec in the same PR.
+- **Specs lead.** Before changing behavior, change the spec; bring code into conformance
+  after. Spec↔code drift is a bug, not debt. Specs merge implemented-or-planned; a spec
+  still being designed rides a draft planning PR, not the main branch. Start with
+  `specs/principles.md`, then `specs/architecture.md`, `specs/api/conventions.md` and the
+  command's own `specs/commands/<service>-<cmd>.md`.
+- **Never a spec-only PR.** Open the branch and PR for the *feature*, start it with the
+  `docs(specs):` commits and the plan (draft PR is fine), add the implementation on the same
+  branch, and merge only when the plan is complete.
+- **Write down the options you weigh.** When planning weighs real alternatives, draft a
+  decision record in `specs/decisions/` during that conversation, before the spec change,
+  and have the human review it. It holds the reasoning and the rejected options; the spec
+  holds the rule. Read a rule's linked record before proposing to change the rule. No
+  real alternative, no record.
+- **`plans/` is the planning system — not your built-in plan mode.** Every chunk of work
+  lands as a file in `plans/` that freezes to `done` as the durable record of what got
+  built. One feature branch carries decision record → spec → plan → code → closeout and merges with the plan
+  complete; the issue tracker, not `plans/`, is the backlog. Don't let an ephemeral plan
+  substitute for a plan file, and don't skip it for "small" changes. (Classic trap: an
+  ad-hoc plan of "write spec X, then build it" that ends with neither a reviewed spec nor a
+  plan file — split those into the two real artifacts.)
+- **When to author a plan depends on intent:** mapping out a batch of specs → finish the
+  batch first, then propose a *set* of plans; speccing one bounded feature in a mature
+  project → draft the spec change and its plan in tandem; intent unclear → ask. The skill
+  details each mode.
+- **A spec change ripples to its plans.** After editing a spec, review the plans that
+  implement it (`grep -l '<spec-path>' plans/*.md`) and offer to update them.
+
+Query the DAG: `.agents/skills/specops/scripts/specops next` (what to work on next) and
+`.agents/skills/specops/scripts/specops dag` (graph); `.agents/skills/specops/scripts/specops decisions`
+lists and checks the decision records. A project SessionStart hook in `.claude/settings.json`
+loads the plans dashboard each session (`specops setup hooks` installs or repairs it). Run
+`/audit-spec-drift` to compare specs against the implementation.
 
 ## Docs
 
@@ -150,7 +182,7 @@ This repo uses [specops](https://github.com/JarvusInnovations/specops): **specs 
   - **Wait / watch** (`src/commands/chat/watch.ts`, `poller.ts`; spec `specs/commands/chat-watch.md`): `wait` = first match then exit (background Bash); `watch` = one flushed line per message (Monitor). Polling, because push needs the Workspace Events API + Pub/Sub. **Exactly-once delivery**: each check is one `spaces.list`; snapshot = max `lastActiveTime`; deliver messages in (prev snapshot, snapshot] — later ones wait for the next check. Timestamps compared as microsecond BigInts and cursors passed to Chat verbatim — never through `Date`, which drops microseconds. Default timeouts 9m / 29m sit under the Bash (10m) and Monitor (30m) ceilings; SIGTERM/SIGINT/SIGHUP print the resume line, exit 0; timeouts exit 0; auth/access failures exit 1. `watch` writes lines with `fs.writeSync(1)` and gets `account_source` passed in by the dispatcher (`streams: true`), since its header is a streamed first line.
   - **Reactions** (`src/commands/chat/react.ts`, spec `specs/commands/chat-react.md`): `react` / `unreact` add or remove the account's own Unicode emoji, idempotently (`already_reacted` / `not_reacted`). The reactions endpoint refuses `client-…` ids, so the message is fetched first to get its system id. `unreact` filters by the account's own user id from `profile.json` — `users/me` in that filter returns a 500. `--fields reactions` on `chat messages` renders `👍 2 · 🎉 1`.
   - **Read state is conversation-level only**: the REST API has no write for thread read state. `action` reports the outcome (`no_change` when nothing moved).
-- ✅ Meet reads: `records`, `transcript`, `search`, `participants`, `recordings` (#158; spec `specs/commands/meet-read.md`, plan `plans/meet-read.md`; `src/commands/meet/`). Meet REST API v2 under the `meetings.space.readonly` scope + `meet.googleapis.com` — **existing installs run `auth setup` once (enables the API), then `auth login --account <email>` per account**; until then `meet` commands say so and make no call. A meeting is a record id, a meeting code / Meet URL (latest conference of that code), or `--event <calendar-event-id>`. Transcripts come from the structured entries (speaker-attributed, timestamped), not the Docs transcript; `--times`, `--raw`, `--since/--until`, `--after <last_entry>` for what was said since, `--out <dir>` for Markdown, `--json-out` for every entry. Google limits: `list` shows only conferences the account **organized**; records and entries are deleted **30 days** after a conference ends. No writes, by design.
+- ✅ Meet reads: `records`, `transcript`, `search`, `participants`, `recordings` (#158; spec `specs/commands/meet-read.md`, plan `plans/meet-read.md`; `src/commands/meet/`). Meet REST API v2 under the `meetings.space.readonly` scope + `meet.googleapis.com` — **existing installs run `auth setup` once (enables the API), then `auth login --account <email>` per account**; until then `meet` commands say so and make no call. A meeting is a record id, a meeting code / Meet URL (latest conference of that code), or `--event <calendar-event-id>`. Transcripts come from the structured entries (speaker-attributed, timestamped), not the Docs transcript; `--times`, `--raw`, `--since/--until`, `--after <last_entry>` for what was said since, `--out <dir>` for Markdown, `--json-out` for every entry. Live-checked 2026-12-25 against a real account; reading a transcript while the meeting is still running is untested. Google limits: `list` shows only conferences the account **organized**; records and entries are deleted **30 days** after a conference ends. No writes, by design.
 - ✅ Drive writes: `upload` — push content to Drive from a local file, **stdin (`-`), or `--content <string>`** (exactly one source; stdin/`--content` require `--name`, and `--mime` defaults from the name's extension). `--parent`, `--name`, `--mime`, `--convert` (→ native Doc/Sheet/Slides), `--update <fileId>` (replace content + optional rename). **`--convert` + `--update`** is allowed when the target is already the native type the source converts to (markdown → existing Doc as a new revision — the write side of `docs read`/`diff`/`revisions`); a `files.get` rejects non-native/type-mismatch targets. **Every `--update` now preflights the target**: a Doc with 2+ tabs *or a Spreadsheet with 2+ sheets* is refused with `MULTI_TAB_TARGET` unless `--replace-all-tabs` is passed, because Drive's import collapses them to a single tab/sheet and destroys the rest — both verified live, and both happen with *or without* `--convert`. Uploads replace the file wholesale; there is no way to target one tab/sheet (that needs Docs `batchUpdate` / Sheets `values.update`, i.e. the deferred write surfaces). One flag + one error code cover both (a spreadsheet's sheets *are* its tabs); the container types are registered in `TAB_CONTAINERS` in `src/commands/drive/upload.ts`, with counting helpers in `src/commands/docs/tabs.ts` and `src/commands/sheets/tabs.ts`. No new scope (rides the full `drive` grant). Logic split into `src/util/mime-types.ts` (extension→MIME + conversion map) + `src/commands/drive/upload.ts`. Spec: `specs/commands/drive-upload.md`.
 - ✅ Drive writes: `mkdir <name>` — create a folder (`files.create` with the folder MIME, no media); `--parent` nests it. Produces the folder ID `drive upload --parent` consumes. Non-idempotent (re-run → duplicate), disclosed in help. `src/commands/drive/mkdir.ts`; spec: `specs/commands/drive-mkdir.md`.
 - ✅ Drive writes: `rename`, `share`, `unshare` (`src/commands/drive/rename.ts`, `share.ts`; specs `drive-rename.md`, `drive-share.md`). **`share` only grants named people/groups — `anyone`, domains, or anything not an address is `PUBLIC_SHARING_REFUSED`, with no override flag. Don't add one.** Drive's `permissions.create` upgrades silently and *ignores downgrades* silently, so `share` reads current permissions and changes a role via `permissions.update`. Inherited access can't be removed on a child (reported as `inherited`). Notification email on by default; Drive requires it for non-Google addresses.
