@@ -25,6 +25,11 @@ export interface FlagSpec {
    * token is never consumed.
    */
   optional?: string[];
+  /**
+   * What an optional flag's `=` value is, for messages (`--new-sheet=<title>`).
+   * Default `path`, the export flags' value.
+   */
+  optionalValue?: Record<string, string>;
   /** A targeted correction for a flag that doesn't exist but is a likely guess. */
   hints?: Record<string, string>;
   /** The command takes no `--account` (e.g. `doctor`), so errors don't offer it. */
@@ -44,6 +49,8 @@ export interface ParsedArgs {
    * argument can say the path rides on `=` (`extraArgumentError`).
    */
   optionalFollowers: Record<string, string>;
+  /** Each optional flag's value name (`path` unless the spec says otherwise). */
+  optionalValue: Record<string, string>;
 }
 
 /** A token that reads as a flag name: `--clear`, `--txet` — not `---` or `-- note`. */
@@ -58,6 +65,7 @@ export function parseArgs(args: string[], spec: FlagSpec, command: string): Pars
   const booleans = new Set<string>();
   const positionals: string[] = [];
   const optionalFollowers: Record<string, string> = {};
+  const valueName = (flag: string): string => spec.optionalValue?.[flag] ?? "path";
   const declared = new Set([...valueFlags, ...booleanFlags, ...optionalFlags]);
   // `--csv-out=x` after a value flag is a flag, not the value (the `=` keeps
   // it from looking flag-shaped); anything else starting `--` may be a value.
@@ -88,8 +96,11 @@ export function parseArgs(args: string[], spec: FlagSpec, command: string): Pars
       if (optionalFlags.has(name)) {
         const value = arg.slice(eq + 1);
         if (value === "") {
-          throw new AxiError(`${name}= needs a path after the =`, "VALIDATION_ERROR", [
-            `Pass ${name} alone for an auto-generated path, or ${name}=<path>`,
+          const what = valueName(name);
+          throw new AxiError(`${name}= needs a ${what} after the =`, "VALIDATION_ERROR", [
+            what === "path"
+              ? `Pass ${name} alone for an auto-generated path, or ${name}=<path>`
+              : `Pass ${name} alone, or ${name}=<${what}>`,
             `Run \`gws-axi ${command} --help\` for usage`,
           ]);
         }
@@ -126,7 +137,7 @@ export function parseArgs(args: string[], spec: FlagSpec, command: string): Pars
     const valid = [
       ...valueFlags,
       ...booleanFlags,
-      ...[...optionalFlags].map((f) => `${f}[=<path>]`),
+      ...[...optionalFlags].map((f) => `${f}[=<${valueName(f)}>]`),
     ]
       .filter((f) => f !== "--account")
       .sort();
@@ -141,7 +152,8 @@ export function parseArgs(args: string[], spec: FlagSpec, command: string): Pars
     ]);
   }
 
-  return { values, lists, booleans, positionals, optionalFollowers };
+  const optionalValue = Object.fromEntries([...optionalFlags].map((f) => [f, valueName(f)]));
+  return { values, lists, booleans, positionals, optionalFollowers, optionalValue };
 }
 
 /**
@@ -152,9 +164,19 @@ export function parseArgs(args: string[], spec: FlagSpec, command: string): Pars
 export function extraArgumentError(parsed: ParsedArgs, extra: string[], usage: string): AxiError {
   for (const [flag, token] of Object.entries(parsed.optionalFollowers)) {
     if (extra.includes(token)) {
-      return new AxiError(`${flag} takes its path with =: ${flag}=${token}`, "VALIDATION_ERROR", [
-        `Run again with ${flag}=${token}, or ${flag} alone for a file in the temp dir`,
-      ]);
+      const what = parsed.optionalValue?.[flag] ?? "path";
+      const shown = /^[A-Za-z0-9_@%+=:,./-]+$/.test(token)
+        ? token
+        : `'${token.replace(/'/g, `'\\''`)}'`;
+      return new AxiError(
+        `${flag} takes its ${what} with =: ${flag}=${shown}`,
+        "VALIDATION_ERROR",
+        [
+          what === "path"
+            ? `Run again with ${flag}=${shown}, or ${flag} alone for a file in the temp dir`
+            : `Run again with ${flag}=${shown}, or ${flag} alone`,
+        ],
+      );
     }
   }
   return new AxiError(

@@ -217,8 +217,16 @@ The contract is the same on every command that offers it:
 - `--json-out` and `--csv-out` are declared like any flag and refused where not offered
   ([fail-loud-on-unknown-flags](../principles.md#fail-loud-on-unknown-flags)).
 
-**Optional-value syntax.** These are the one place a flag takes an optional value, so the
-value rides on the flag with `=`: `--csv-out=./q4.csv`. `parseArgs` accepts `--<flag>=<value>`
+A command whose payload is **one record**, not rows (`sheets charts <id> <chart-id>
+--json-out`, the chart's raw spec for the `--spec` round trip), follows the same contract
+with the `wrote:` line naming the record instead of a size: `wrote: <path> (chart <id>)`, and
+a help line that uses the file (`chart-update … --spec <path>`) in place of the `jq` line.
+
+**Optional-value syntax.** The export flags and `--new-sheet[=<title>]` on the chart write
+verbs ([commands/sheets-charts-write.md](../commands/sheets-charts-write.md)) are the only
+flags that take an optional value, so the value rides on the flag with `=`:
+`--csv-out=./q4.csv`, `--new-sheet="Sales chart"`. A flag's declaration names what its value
+is (`path` unless it says otherwise), so the errors below say `title` for `--new-sheet`. `parseArgs` accepts `--<flag>=<value>`
 only for flags declared `optional`, and never for value flags (`--range=B2` stays a usage
 error, so the two forms are not confused). A bare `--csv-out` followed by a path-looking
 token does not consume it; when the command then refuses that token as an extra argument, the

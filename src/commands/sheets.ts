@@ -38,6 +38,20 @@ import {
   sheetsInsertRowsCommand,
 } from "./sheets/dimensions.js";
 import { CHARTS_FLAGS, CHARTS_HELP, sheetsChartsCommand } from "./sheets/charts.js";
+import {
+  CHART_ADD_FLAGS,
+  CHART_ADD_HELP,
+  CHART_MOVE_FLAGS,
+  CHART_MOVE_HELP,
+  CHART_REMOVE_FLAGS,
+  CHART_REMOVE_HELP,
+  CHART_UPDATE_FLAGS,
+  CHART_UPDATE_HELP,
+  sheetsChartAddCommand,
+  sheetsChartMoveCommand,
+  sheetsChartRemoveCommand,
+  sheetsChartUpdateCommand,
+} from "./sheets/chart-write.js";
 import { QUERY_FLAGS, QUERY_HELP, sheetsQueryCommand } from "./sheets/query.js";
 import { READ_FLAGS, READ_HELP, sheetsReadCommand } from "./sheets/read.js";
 import {
@@ -202,13 +216,42 @@ export const SUBCOMMANDS: SheetsSubcommand[] = [
     help: TABS_DELETE_HELP,
     handler: sheetsTabsDeleteCommand,
   },
-  // Read-only (specs/commands/sheets-charts.md).
+  // Charts: the read (specs/commands/sheets-charts.md) and the writes
+  // (specs/commands/sheets-charts-write.md).
   {
     name: "charts",
     mutation: false,
     flags: CHARTS_FLAGS,
     help: CHARTS_HELP,
     handler: sheetsChartsCommand,
+  },
+  {
+    name: "chart-add",
+    mutation: true,
+    flags: CHART_ADD_FLAGS,
+    help: CHART_ADD_HELP,
+    handler: sheetsChartAddCommand,
+  },
+  {
+    name: "chart-update",
+    mutation: true,
+    flags: CHART_UPDATE_FLAGS,
+    help: CHART_UPDATE_HELP,
+    handler: sheetsChartUpdateCommand,
+  },
+  {
+    name: "chart-move",
+    mutation: true,
+    flags: CHART_MOVE_FLAGS,
+    help: CHART_MOVE_HELP,
+    handler: sheetsChartMoveCommand,
+  },
+  {
+    name: "chart-remove",
+    mutation: true,
+    flags: CHART_REMOVE_FLAGS,
+    help: CHART_REMOVE_HELP,
+    handler: sheetsChartRemoveCommand,
   },
   {
     name: "insert-rows",
@@ -278,6 +321,8 @@ notes:
   reports any formula errors it left in the tab.
   insert-rows/-cols and delete-rows/-cols are the exception: they shift the
   cells after them, and say where everything went in old-row terms.
+  The chart writes (chart-add, chart-update, chart-move, chart-remove) touch
+  charts only, never cells, and read each chart back after writing it.
 ${renderAlternatives(SUBCOMMANDS)}subcommand help:
   gws-axi sheets read --help       for spreadsheetId + tab/range handling
   gws-axi sheets query --help      for a SQL-like query over one tab (=QUERY's language)
@@ -292,6 +337,8 @@ ${renderAlternatives(SUBCOMMANDS)}subcommand help:
   gws-axi sheets note --help       for setting or clearing one cell's note
   gws-axi sheets tabs --help       for listing, moving, renaming, hiding, freezing, deleting tabs
   gws-axi sheets charts --help     for the charts a spreadsheet has and the cells each reads
+  gws-axi sheets chart-add --help  for adding a chart (chart-update, chart-move,
+                                   chart-remove to change, move and delete one)
 examples:
   gws-axi sheets read 1AbC...
   gws-axi sheets read 1AbC... --tab Costs --range A1:D50
@@ -304,6 +351,7 @@ examples:
   gws-axi sheets comments 1AbC...
   gws-axi sheets tabs update 1AbC... Archive --first --freeze-rows 1 --account you@example.com
   gws-axi sheets charts 1AbC... --tab Costs
+  gws-axi sheets chart-add 1AbC... --type column --domain 'Costs!A1:A7' --series 'Costs!B1:B7' --account you@example.com
 `;
 
 export async function sheetsCommand(args: string[]): Promise<string> {

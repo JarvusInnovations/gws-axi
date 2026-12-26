@@ -180,4 +180,18 @@ describe("extraArgumentError", () => {
       "Unexpected argument: stray",
     );
   });
+
+  it("names the value an optional flag takes, when it is not a path", () => {
+    const spec = { optional: ["--new-sheet"], optionalValue: { "--new-sheet": "title" } };
+    const parsed = parseArgs(["1AbC", "--new-sheet", "Sales chart"], spec, "x");
+    expect(extraArgumentError(parsed, ["Sales chart"], "usage").message).toBe(
+      "--new-sheet takes its title with =: --new-sheet='Sales chart'",
+    );
+    expect(errorFrom(() => parseArgs(["--new-sheet="], spec, "x")).message).toBe(
+      "--new-sheet= needs a title after the =",
+    );
+    expect(errorFrom(() => parseArgs(["--nope"], spec, "x")).suggestions.join(" ")).toContain(
+      "--new-sheet[=<title>]",
+    );
+  });
 });

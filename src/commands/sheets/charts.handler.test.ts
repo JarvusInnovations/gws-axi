@@ -176,7 +176,8 @@ describe("sheets charts listing", () => {
     expect(out).toContain(
       '33,Trend,line,Chart1 (chart sheet),"","Data!A1:A4+Data!A5:A7, Data!B1:B4+Data!B5:B7"',
     );
-    expect(out).toContain("read-only in gws-axi");
+    expect(out).toContain(`sheets chart-add ${ID} --type column`);
+    expect(out).not.toContain("read-only");
     expect(batchGet).not.toHaveBeenCalled();
   });
 

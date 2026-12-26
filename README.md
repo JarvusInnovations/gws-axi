@@ -42,7 +42,7 @@ Read coverage is complete across all eight services; write coverage is rolling o
 | **Docs** | ✅ read · find · comments · download · revisions · diff · tabs | ✅ create · write · append · replace-text · edit-cell · tabs update/delete · comment-add · comment-reply · comment-resolve &nbsp;·&nbsp; 🚧 insert-text · delete-range · style-text · style-paragraph · insert-table |
 | **Drive** | ✅ ls · get · search · permissions · download · revisions · activity | ✅ upload · mkdir · rename · move · trash · untrash · share · unshare &nbsp;·&nbsp; 🚧 create · copy &nbsp;·&nbsp; ✋ permanent delete |
 | **Slides** | ✅ get · page · summarize · comments | ✅ skip · unskip · comment-add · comment-reply · comment-resolve &nbsp;·&nbsp; 🚧 create · update |
-| **Sheets** | ✅ read · query · cell · comments · tabs · charts | ✅ update · append · clear · create · add-tab · note · tabs update · tabs delete · insert-rows / insert-cols · delete-rows / delete-cols · comment-add · comment-reply · comment-resolve |
+| **Sheets** | ✅ read · query · cell · comments · tabs · charts | ✅ update · append · clear · create · add-tab · note · tabs update · tabs delete · insert-rows / insert-cols · delete-rows / delete-cols · chart-add · chart-update · chart-move · chart-remove · comment-add · comment-reply · comment-resolve |
 | **Chat** | ✅ spaces · messages · search · members · download · wait · watch | ✅ send · react · unreact · mark-read · mark-unread |
 | **Meet** | ✅ records · transcript · search · participants · recordings | ✋ read-only by design |
 
@@ -161,7 +161,7 @@ help[2]:
 
 Errors are structured too: a stable `code` (`ACCOUNT_REQUIRED`, `SCOPE_MISSING`, `MULTIPLE_MATCHES`, …) and suggestions naming the fix. An unknown flag is an error, never silently ignored — a misspelled `--free` can't be reported as a success that didn't do what was asked.
 
-When a result can outgrow what fits on screen ([`sheets read`](#reading-sheets) and [`sheets query`](#querying-a-sheet) today), `--json-out` or `--csv-out` saves the whole of it to a file while the screen shows the usual preview. These are the only flags that take their value with `=`: `--csv-out=./q4.csv` writes there, and a bare `--csv-out` writes to an owner-only folder in the OS temp dir (`gws-axi-<uid>/`) — gws-axi refuses that folder if anyone else owns it or can read it, and never writes through an existing file or link. The response names the file, its row and column counts and its columns, and gives a `jq` or `head` command for it; an explicit path that replaced a file says `overwrote`.
+When a result can outgrow what fits on screen ([`sheets read`](#reading-sheets), [`sheets query`](#querying-a-sheet) and [`meet transcript`](#meet)), `--json-out` or `--csv-out` saves the whole of it to a file while the screen shows the usual preview; [`sheets charts <id> <chartId> --json-out`](#charts) saves one chart's raw spec the same way. These flags, and `--new-sheet[=<title>]` on the chart writes, are the only ones that take their value with `=`: `--csv-out=./q4.csv` writes there, and a bare `--csv-out` writes to an owner-only folder in the OS temp dir (`gws-axi-<uid>/`) — gws-axi refuses that folder if anyone else owns it or can read it, and never writes through an existing file or link. The response names the file, its row and column counts and its columns, and gives a `jq` or `head` command for it; an explicit path that replaced a file says `overwrote`.
 
 ### Accounts
 
@@ -217,7 +217,7 @@ gws-axi auth publish                     # walk Testing → Production to retire
 gws-axi doctor                           # prerequisites + setup + live API probes
 ```
 
-When a new feature needs a scope your account doesn't have yet, the command fails with `SCOPE_MISSING` and `doctor` names the account to re-auth — run `gws-axi auth login --account <email>` once to re-consent.
+When a new feature needs a scope your account doesn't have yet, the command fails with `SCOPE_MISSING` and `doctor` names the account to re-auth — run `gws-axi auth login --account <email>` once to re-consent. When the feature also needs a new API (Meet did), run `gws-axi auth setup` first; it enables the API and keeps you signed in.
 
 #### Signing in from a phone or remote machine
 
@@ -567,9 +567,24 @@ gws-axi sheets tabs delete <id> Archive --account <email>                       
 gws-axi sheets charts <id>                    # every chart: id, title, type, tab, anchor, source ranges
 gws-axi sheets charts <id> --tab Costs        # only the charts sitting on that tab
 gws-axi sheets charts <id> <chartId>          # one chart: series + header text, axes, legend, position
+gws-axi sheets charts <id> <chartId> --json-out=chart.json   # its raw spec, for --spec
 ```
 
-<sub>Read-only: there is no chart write verb yet. Basic and pie charts are decoded; other kinds (treemap, histogram, …) show their kind and source ranges. A chart whose source sheet was deleted shows `source: none`, because Sheets empties its ranges.</sub>
+Charts are written in the same words the listing prints: a type, a range for the labels, a range per series.
+
+```bash
+gws-axi sheets chart-add <id> --type column --domain 'Costs!A1:A7' --series 'Costs!B1:B7' --series 'Costs!C1:C7' \
+  --title "Sales vs costs" --account you@example.com            # placed right of the data, never on it
+gws-axi sheets chart-add <id> --type donut --domain 'Costs!A1:A7' --series 'Costs!D1:D7' --new-sheet="Unit share" --account you@example.com
+gws-axi sheets chart-add <id> --spec histogram.json --at 'Costs!H2' --account you@example.com   # any kind, from a ChartSpec file
+gws-axi sheets chart-update <id> <chartId> --type "stacked column" --title "Q1" --account you@example.com
+gws-axi sheets chart-move <id> <chartId> --at 'Summary!B3' --size 800x500 --account you@example.com
+gws-axi sheets chart-remove <id> <chartId> --account you@example.com   # saves the chart to a temp file first
+```
+
+Every chart write checks its ranges first (one row or column each, every series as long as the domain, which Sheets itself does not check), reads the chart back and prints it as `sheets charts` would, and takes `--dry-run` to print the request without sending it. `chart-update` changes only what you name and keeps the rest of the chart's styling; `--type` stays within a family (column to bar, pie to donut). `chart-remove` prints the command that puts the chart back from its saved copy. A chart moved off or removed from a chart sheet takes that sheet with it.
+
+<sub>Basic and pie charts are decoded and written by flag; other kinds (treemap, histogram, …) show their kind and source ranges, and are written with `--spec`. Styling (colors, fonts, data labels, trendlines) goes through `--spec` too. A chart whose source sheet was deleted shows `source: none`, because Sheets empties its ranges.</sub>
 
 ### Chat
 
@@ -645,7 +660,7 @@ A meeting is named by a record id (from `meet records`), a meeting code or Meet 
 - **Revision exports cover every tab**: `docs diff` and `docs download --revision` export the whole Doc, so on a multi-tab Doc they include all tabs ([#110](https://github.com/JarvusInnovations/gws-axi/issues/110)).
 - **Drive writes**: `upload`, `mkdir`, `rename`, `move`, `trash`, `untrash`, `share`, and `unshare` are shipped; `create` / `copy` are still scaffolded as `NOT_IMPLEMENTED`. There is no permanent delete by design — `trash` is reversible for 30 days.
 - **Slides writes**: `skip` / `unskip` (hide slides in presentation mode) are shipped; `create` / `update` are still scaffolded as `NOT_IMPLEMENTED`.
-- **Sheets writes** set values, plus tab properties through `sheets tabs`: no formatting, widths, or validation yet. Rows and columns can be inserted and deleted, not moved, resized, hidden or grouped. Tabs can be renamed, moved, hidden, frozen and deleted (`sheets tabs`), but not colored, copied or protected. Sheets exposes no revision id, so the undo is the `written[]` block plus the editor's version history.
+- **Sheets writes** set values, plus tab properties through `sheets tabs` and charts through `chart-add` / `chart-update` / `chart-move` / `chart-remove`: no formatting, widths, or validation yet. Chart styling is written only through a raw `--spec` file. Rows and columns can be inserted and deleted, not moved, resized, hidden or grouped. Tabs can be renamed, moved, hidden, frozen and deleted (`sheets tabs`), but not colored, copied or protected. Sheets exposes no revision id, so the undo is the `written[]` block plus the editor's version history.
 - **Sheets notes**: `sheets note` writes one cell's note per call; there is no batch form. Comments are read with `sheets comments` and written with `sheets comment-add` / `comment-reply` / `comment-resolve` (file-level only: no cell anchoring).
 - **Sheets query** reads one tab per query; the language has no joins. Values in the preview are the sheet's formatted text, and the JSON export holds the raw values.
 - **Meet** is read-only and sees only conferences the account organized, for 30 days. Transcripts read during a meeting are partial; whether the API serves entries before transcription ends is not yet verified live.
