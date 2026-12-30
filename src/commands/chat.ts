@@ -2,6 +2,7 @@ import { checkFlags, type FlagSpec } from "../util/flags.js";
 import { AxiError } from "axi-sdk-js";
 import { accountSourceLabel, resolveAccount, withAccountSource } from "../google/account.js";
 import { chatDownloadCommand, DOWNLOAD_HELP } from "./chat/download.js";
+import { chatInvitesCommand, INVITES_HELP } from "./chat/invites.js";
 import { chatMembersCommand, MEMBERS_HELP } from "./chat/members.js";
 import { chatMessagesCommand, MESSAGES_HELP } from "./chat/messages.js";
 import {
@@ -55,6 +56,13 @@ export const SUBCOMMANDS: ChatSubcommand[] = [
     flags: "self",
     help: DOWNLOAD_HELP,
     handler: chatDownloadCommand,
+  },
+  {
+    name: "invites",
+    mutation: false,
+    flags: "self",
+    help: INVITES_HELP,
+    handler: chatInvitesCommand,
   },
   { name: "wait", mutation: false, flags: "self", help: WAIT_HELP, handler: chatWaitCommand },
   {
@@ -134,6 +142,7 @@ ${renderAlternatives(SUBCOMMANDS)}subcommand help:
   gws-axi chat search --help       search messages across conversations
   gws-axi chat members --help      who is in a conversation
   gws-axi chat download --help     save a message's attachments
+  gws-axi chat invites --help      spaces this account is invited to
   gws-axi chat wait --help         block until a new message arrives
   gws-axi chat watch --help        stream new messages, one line each
   gws-axi chat send --help         post a message, with --file attachments
@@ -148,6 +157,7 @@ examples:
   gws-axi chat messages --with bob@example.com
   gws-axi chat search budget --since -7d
   gws-axi chat members AAAAxyz
+  gws-axi chat invites
 `;
 
 export async function chatCommand(args: string[]): Promise<string> {

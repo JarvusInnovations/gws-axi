@@ -5,7 +5,8 @@
 Reads Google Chat through the Chat REST API under ordinary user OAuth: list the account's
 conversations, read a conversation's messages, search messages across conversations, and list a
 conversation's members. The write side is specified separately —
-[`chat send`](chat-send.md) and [`chat mark-read` / `mark-unread`](chat-read-state.md).
+[`chat send`](chat-send.md) and [`chat mark-read` / `mark-unread`](chat-read-state.md); pending
+invitations are [`chat invites`](chat-invites.md).
 
 People are rendered by name and email as the Chat API returns them. Anyone it does not name goes
 to the shared people resolver, and renders as `users/{id}` if that cannot name them either — see
@@ -119,6 +120,10 @@ spaces[50]{id,type,name,last_active}:
   messages, and `(members not visible)` when that yields nobody.
 - Upstream omits direct messages and group chats that have never had a message sent; a `help[]`
   line states this.
+- **Spaces the account was invited to but has not joined never appear** (Chat lists joined
+  spaces only), so every list view ends `help[]` with ``Run `gws-axi chat invites --account
+  <email>` to see spaces this account was invited to but has not joined (they never appear
+  here)``, and the empty view carries the same pointer ([chat-invites.md](chat-invites.md)).
 
 ## `chat messages`
 
@@ -251,7 +256,7 @@ id, which would make a lookup the primary source; observed behavior is otherwise
 
 | Code | When | Suggestions lead with |
 | --- | --- | --- |
-| `SPACE_NOT_FOUND` | The conversation does not exist or the account is not in it | `chat spaces --name <text>` |
+| `SPACE_NOT_FOUND` | The conversation does not exist or the account is not in it | `chat spaces --name <text>`; its last suggestion points at `chat invites`, since an invited, unjoined space answers the same `403` |
 | `DM_NOT_FOUND` | `--with <email>` names someone with no existing 1:1 conversation | Statement that no gws-axi command starts one |
 | `THREAD_NOT_FOUND` | `--thread` names a thread not in the conversation | `chat messages <space>` to list threads |
 | `SCOPE_MISSING` | The Chat scopes were not granted | `auth login --account <email> --no-wait` |

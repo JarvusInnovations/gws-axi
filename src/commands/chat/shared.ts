@@ -52,6 +52,15 @@ export function localTime(iso: string | null | undefined): string {
   return iso ? toLocalOffsetISO(iso) : "";
 }
 
+/**
+ * The pointer to `chat invites`. A space the account was invited to but has
+ * not joined never appears in `chat spaces` and answers every call with 403,
+ * so the places that come up empty or refused say where to look.
+ */
+export function invitesHint(account: string): string {
+  return `If ${account} was invited but has not joined, \`gws-axi chat invites --account ${account}\` shows it`;
+}
+
 const FIND_SPACE = "Run `gws-axi chat spaces --name <text>` to find a conversation's id";
 
 /**
@@ -96,7 +105,7 @@ export function chatError(
     return new AxiError(
       `Conversation ${space} not found, or ${account} is not in it`,
       "SPACE_NOT_FOUND",
-      [FIND_SPACE, `Confirm ${account} is a member of the conversation`],
+      [FIND_SPACE, `Confirm ${account} is a member of the conversation`, invitesHint(account)],
     );
   }
 

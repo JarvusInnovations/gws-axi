@@ -327,6 +327,10 @@ describe("chatError", () => {
       const out = chatError(err, { ...ctx, space: "AAAA" });
       expect(out.code).toBe("SPACE_NOT_FOUND");
       expect(out.suggestions[0]).toContain("chat spaces --name");
+      // An invited, unjoined space answers exactly like this: point at invites.
+      expect(out.suggestions).toContain(
+        "If alice@example.com was invited but has not joined, `gws-axi chat invites --account alice@example.com` shows it",
+      );
     }
   });
 
