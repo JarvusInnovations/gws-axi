@@ -79,7 +79,7 @@ this is what it holds today. One representative scope per service:
 Plus scopes a service's representative scope does not imply, each checked by `doctor` on its
 own: `gmail.settings.basic` (filters), `drive.activity.readonly` (`drive activity`),
 `directory.readonly` (naming people), and `chat.messages`, `chat.memberships.readonly`,
-`chat.memberships`, `chat.users.readstate` (Chat). The APIs enabled are one per service plus the Drive Activity
+`chat.users.readstate` (Chat). The APIs enabled are one per service plus the Drive Activity
 and People APIs.
 
 When a release adds a scope, accounts signed in before it get `SCOPE_MISSING` from the
@@ -347,7 +347,7 @@ chart-update, chart-move, chart-remove, comment-add, comment-reply, comment-reso
 (file-level).
 
 **chat** — spaces, messages, search, members, download, wait, watch, invites; send (with
-attachments), react, unreact, mark-read, mark-unread, join. Chat sends because it has no drafts.
+attachments), react, unreact, mark-read, mark-unread. Chat sends because it has no drafts.
 
 **meet** — records, transcript, search, participants, recordings. Reads only, over the Meet
 REST API; it sees conferences the account organized, for the 30 days Google keeps them.
