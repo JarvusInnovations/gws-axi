@@ -43,7 +43,7 @@ Read coverage is complete across all eight services; write coverage is rolling o
 | **Drive** | ✅ ls · get · search · permissions · download · revisions · activity | ✅ upload · mkdir · rename · move · trash · untrash · share · unshare &nbsp;·&nbsp; 🚧 create · copy &nbsp;·&nbsp; ✋ permanent delete |
 | **Slides** | ✅ get · page · summarize · comments | ✅ skip · unskip · comment-add · comment-reply · comment-resolve &nbsp;·&nbsp; 🚧 create · update |
 | **Sheets** | ✅ read · query · cell · comments · tabs · charts | ✅ update · append · clear · create · add-tab · note · tabs update · tabs delete · insert-rows / insert-cols · delete-rows / delete-cols · chart-add · chart-update · chart-move · chart-remove · comment-add · comment-reply · comment-resolve |
-| **Chat** | ✅ spaces · messages · search · members · download · wait · watch | ✅ send · react · unreact · mark-read · mark-unread |
+| **Chat** | ✅ spaces · messages · search · members · download · wait · watch · invites | ✅ send · react · unreact · mark-read · mark-unread · join |
 | **Meet** | ✅ records · transcript · search · participants · recordings | ✋ read-only by design |
 
 <sub>✅ shipped · 🚧 planned · ✋ out of scope by design</sub>
@@ -612,6 +612,8 @@ gws-axi chat send <space> --text "Today's chart" --file chart.png --account you@
 gws-axi chat react <space> <messageId> --emoji 👍 --account you@example.com  # unreact takes it back
 gws-axi chat mark-read <space> --account you@example.com
 gws-axi chat mark-unread <space> --from <messageId> --account you@example.com
+gws-axi chat invites                              # spaces this account was invited to, from Google's invitation mail
+gws-axi chat join <space> --account you@example.com   # join a space, accepting its invitation
 ```
 
 Conversations are addressed by id (from `chat spaces`) or by `--with <email>` — never by name, since names aren't unique and direct messages have none. Direct messages and unnamed group chats are listed under a name derived from their members.
@@ -621,6 +623,8 @@ Conversations are addressed by id (from `chat spaces`) or by `--with <email>` �
 <sub>`chat wait` and `chat watch` poll (every 15s; 30s with `--all`), skip your own messages unless `--include-mine`, and never mark anything read. Every run ends with a cursor; `--after <cursor>` resumes with nothing skipped or repeated. Default timeouts — 9m for `wait`, 29m for `watch` — sit just under common agent-harness limits, and a timeout exits 0.</sub>
 
 <sub>`chat send` posts immediately to **one** conversation and can't be undone from gws-axi. The body is Markdown; mention someone with `@` + their email (`@bob@example.com`) — they must be in the conversation, or nothing is sent. Pass `--request-id` to make a send safe to retry — a second send with the same id posts nothing. `--file <path>` (repeatable, up to 200 MB each) attaches files, and then the text is optional; files are checked before anything is uploaded, and a retry with the same `--request-id` uploads nothing. Sending needs a Chat app configured on your Google Cloud project (Chat API → Configuration); its name appears beside each message. Marking read is conversation-level only: Google's API can't mark a thread read.</sub>
+
+<sub>Google's Chat API has no call that lists the invitations an account has been sent, so `chat invites` reads the invitation mail Google sends (from `chat-noreply@google.com`) in the account's Gmail, then asks Chat about each space: joined ones are left out, and one Chat hides from the account shows as `unconfirmed` (pending, or withdrawn). An invitation whose mail was deleted or never sent is missing; direct-message and group-chat message requests are not covered. `chat join` accepts an invitation by having the account add itself to the space, reads the membership back, and is a no-op on a space already joined. Google documents no accept call, so this rests on behavior Google has not documented and gws-axi has not yet seen live: if Chat leaves the membership pending, `join` says so (`JOIN_INCOMPLETE`) instead of reporting success. There is no decline. Joining needs the `chat.memberships` scope: accounts signed in before it must `gws-axi auth login` once.</sub>
 
 ### Meet
 
