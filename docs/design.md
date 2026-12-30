@@ -346,7 +346,7 @@ add-tab, note, tabs update/delete, insert-rows/cols, delete-rows/cols, chart-add
 chart-update, chart-move, chart-remove, comment-add, comment-reply, comment-resolve
 (file-level).
 
-**chat** — spaces, messages, search, members, download, wait, watch; send (with
+**chat** — spaces, messages, search, members, download, wait, watch, invites; send (with
 attachments), react, unreact, mark-read, mark-unread. Chat sends because it has no drafts.
 
 **meet** — records, transcript, search, participants, recordings. Reads only, over the Meet

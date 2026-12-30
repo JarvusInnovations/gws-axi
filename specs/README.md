@@ -39,6 +39,7 @@ specs/
 - **api/conventions.md** — the contracts every command honors: TOON output shape, the canonical empty-list form, the `account:` header, `help[]` suggestions, `AxiError` shape, account resolution + write-protection.
 - **behaviors/** — a rule that several commands share and that no one command owns. Command specs link to it rather than restating it.
 - **commands/** — one spec per command. Declares flags, default vs `--full`/opt-in output schema, error translation, and account/write-protection behavior.
+- **Decision records** — none exist yet. When a discussion weighs real options at length and its reasoning would land nowhere else, a record goes in `specs/decisions/NNNN-<slug>.md`, created with the first one. Records are not specs: they never state current behavior. Protocol: `.agents/skills/specops/references/decisions-protocol.md`.
 
 ## Conventions
 

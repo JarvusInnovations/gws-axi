@@ -6,10 +6,13 @@ Plans are temporal. Once merged, a plan freezes as historical record — its mer
 
 ## Workflow
 
-1. Update or add the relevant `specs/` first (their own change/review).
-2. Add a plan declaring how to bring the code to the spec (`status: planned`).
-3. Implement; flip to `in-progress`.
-4. Close out: the last commit before merge flips `status: done`, adds `pr:`, checks the verified Validation boxes, and fills Notes + Follow-ups.
+One branch and one PR, named for the feature, carry all of it, and it merges with the plan complete:
+
+1. If real alternatives were weighed, record the decision in `specs/decisions/` first (`docs(specs): record decision NNNN, <slug>`).
+2. Update or add the relevant `specs/` (`docs(specs):` commits).
+3. Add a plan declaring how to bring the code to the spec (`status: planned`); its Approach links any decision record in one line.
+4. Implement; flip to `in-progress`.
+5. Close out: the last commit before merge flips `status: done`, adds `pr:`, checks the verified Validation boxes, and fills Notes + Follow-ups.
 
 ## Statuses
 
