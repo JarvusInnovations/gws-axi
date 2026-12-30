@@ -4,11 +4,11 @@ import {
   invitationQuery,
   inviterFromHeader,
   inviterLabel,
-  newestPerSpace,
+  earliestPerSpace,
+  inviteLink,
   parseInvitationMail,
   parseInvitesFlags,
 } from "./invites.js";
-import { parseJoinFlags } from "./join.js";
 
 const LINK = `<a href="https://chat.google.com/preview/room/AAAAxyz?cls=12&amp;cet=1">Open in Chat</a>`;
 
@@ -81,13 +81,47 @@ describe("helpers", () => {
     );
   });
 
-  it("keeps the newest mail per space, newest first", () => {
-    const rows = newestPerSpace([
-      { spaceId: "A", received: "2026-12-01T00:00:00.000Z", n: 1 },
-      { spaceId: "B", received: "2026-12-03T00:00:00.000Z", n: 2 },
-      { spaceId: "A", received: "2026-12-05T00:00:00.000Z", n: 3 },
-    ]);
-    expect(rows.map((r) => r.n)).toEqual([3, 2]);
+  it("keeps the earliest mail per space not sent by the account itself, newest first", () => {
+    const rows = earliestPerSpace(
+      [
+        {
+          spaceId: "A",
+          received: "2026-12-01T00:00:00.000Z",
+          inviterEmail: "alex@example.com",
+          n: 1,
+        },
+        {
+          spaceId: "B",
+          received: "2026-12-03T00:00:00.000Z",
+          inviterEmail: "sam@example.com",
+          n: 2,
+        },
+        {
+          spaceId: "A",
+          received: "2026-12-05T00:00:00.000Z",
+          inviterEmail: "sam@example.com",
+          n: 3,
+        },
+        {
+          spaceId: "A",
+          received: "2026-11-30T00:00:00.000Z",
+          inviterEmail: "bot@example.com",
+          n: 4,
+        },
+        {
+          spaceId: "C",
+          received: "2026-12-06T00:00:00.000Z",
+          inviterEmail: "bot@example.com",
+          n: 5,
+        },
+      ],
+      "Bot@Example.com",
+    );
+    expect(rows.map((r) => r.n)).toEqual([2, 1]);
+  });
+
+  it("links the space the way the invitation mail does", () => {
+    expect(inviteLink("AAAAxyz")).toBe("https://chat.google.com/preview/room/AAAAxyz");
   });
 
   it("asks Gmail for invitation mail after the window start, in seconds", () => {
@@ -117,13 +151,5 @@ describe("flags", () => {
       }
       expect(code).toBe("VALIDATION_ERROR");
     }
-  });
-
-  it("join takes one space as an id, a resource name or a link", () => {
-    expect(parseJoinFlags(["AAAAxyz"]).spaceId).toBe("AAAAxyz");
-    expect(parseJoinFlags(["spaces/AAAAxyz"]).spaceId).toBe("AAAAxyz");
-    expect(parseJoinFlags(["https://mail.google.com/chat/u/0/#chat/space/AAAAxyz"]).spaceId).toBe(
-      "AAAAxyz",
-    );
   });
 });

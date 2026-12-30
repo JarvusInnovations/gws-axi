@@ -25,14 +25,21 @@ examples:
   gws-axi chat invites
   gws-axi chat invites --since -365d --account bot@example.com
 output:
-  \`invites[N]{space,name,invited_by,invited,state}\`, newest first, and a
-  \`chat join\` line per invitation. state is \`invited\` (Chat shows it
-  pending) or \`unconfirmed\` (Chat hides the space: pending, or withdrawn).
+  \`invites[N]{space,name,invited_by,invited,state,link}\`, newest first.
+  state is \`unconfirmed\` for a pending invitation (Chat hides the space
+  from an invitee), \`invited\` if Chat ever shows it pending.
+accepting:
+  Google's Chat API has no call that accepts an invitation (confirmed
+  against a live invitation, 2026-12-30: a self-membership only re-issues
+  the invitation). Open the row's link signed in as the account and press
+  Join; an agent with a signed-in browser session for that account can do
+  it there. Declining is likewise done in Chat. Google's reference:
+  developers.google.com/workspace/chat/api/reference/rest/v1/spaces.members
 notes:
-  Google's Chat API has no call that lists your invitations, so this reads
-  the invitation mail Google sends (from chat-noreply@google.com) in the
-  account's Gmail. An invitation whose mail was deleted, or that was sent
-  while Chat email notifications were off, is missing.
+  Google's Chat API has no call that lists your invitations either, so this
+  reads the invitation mail Google sends (from chat-noreply@google.com) in
+  the account's Gmail. An invitation whose mail was deleted, or that was
+  sent while Chat email notifications were off, is missing.
   Spaces already joined are left out and counted. Direct-message and group
   chat message requests are not covered: the API does not expose them.
 `;
@@ -58,10 +65,7 @@ export function parseInvitesFlags(args: string[], now = new Date()): Flags {
     throw new AxiError(
       `\`${COMMAND}\` takes no positional argument: ${parsed.positionals[0]}`,
       "VALIDATION_ERROR",
-      [
-        "Run `gws-axi chat join <space>` to accept an invitation",
-        "Run `gws-axi chat invites --help` for usage",
-      ],
+      ["Run `gws-axi chat invites --help` for usage"],
     );
   }
   const sinceRaw = parsed.values["--since"] ?? DEFAULT_SINCE;
@@ -230,12 +234,20 @@ async function readInvitationMail(
   return { found, unreadable, truncated };
 }
 
-/** The newest mail per space. */
-export function newestPerSpace<T extends { spaceId: string; received: string }>(found: T[]): T[] {
+/**
+ * One mail per space: the earliest, which names who first invited the
+ * account and when. Mail the account sent itself is ignored — Google mails an
+ * invitee "from" itself when it re-issues its own invitation.
+ */
+export function earliestPerSpace<
+  T extends { spaceId: string; received: string; inviterEmail: string },
+>(found: T[], account: string): T[] {
+  const self = account.toLowerCase();
   const bySpace = new Map<string, T>();
   for (const item of found) {
+    if (item.inviterEmail === self) continue;
     const seen = bySpace.get(item.spaceId);
-    if (!seen || item.received > seen.received) bySpace.set(item.spaceId, item);
+    if (!seen || item.received < seen.received) bySpace.set(item.spaceId, item);
   }
   return [...bySpace.values()].sort((a, b) => b.received.localeCompare(a.received));
 }
@@ -284,6 +296,11 @@ export async function selfMembershipState(
 
 const FATAL = new Set(["SCOPE_MISSING", "API_NOT_ENABLED", "TOKEN_INVALID"]);
 
+/** The link Google's invitation mail carries, without its tracking parameters. */
+export function inviteLink(spaceId: string): string {
+  return `https://chat.google.com/preview/room/${spaceId}`;
+}
+
 export function inviterLabel(mail: { inviterName: string; inviterEmail: string }): string {
   if (mail.inviterName && mail.inviterEmail) return `${mail.inviterName} <${mail.inviterEmail}>`;
   return mail.inviterName || mail.inviterEmail;
@@ -296,7 +313,7 @@ function stateLabel(state: InviteState): string {
 export async function chatInvitesCommand(account: string, args: string[]): Promise<string> {
   const flags = parseInvitesFlags(args);
   const { found, unreadable, truncated } = await readInvitationMail(account, flags.since);
-  const spaces = newestPerSpace(found);
+  const spaces = earliestPerSpace(found, account);
 
   const api = await chatClient(account);
   const checked = await inPool(spaces, async (mail) => {
@@ -366,7 +383,7 @@ export async function chatInvitesCommand(account: string, args: string[]): Promi
     blocks.push(
       renderHelp([
         ...help,
-        `Run \`gws-axi chat join <space> --account ${account}\` with the id from a Chat link to join a space directly`,
+        "Google's Chat API cannot accept an invitation: open it in Google Chat signed in as the account",
       ]),
     );
     return joinBlocks(...blocks);
@@ -375,7 +392,7 @@ export async function chatInvitesCommand(account: string, args: string[]): Promi
   const hasUnconfirmed = shown.some((c) => c.state.kind === "unconfirmed");
   if (hasUnconfirmed) {
     notes.push(
-      "unconfirmed = Chat will not show this account the space: the invitation is pending, or was withdrawn. `chat join` settles it.",
+      "unconfirmed = Chat will not show this account the space, which is how a pending invitation looks to its invitee (it may also have been withdrawn).",
     );
   }
 
@@ -396,19 +413,24 @@ export async function chatInvitesCommand(account: string, args: string[]): Promi
         invited_by: inviterLabel(c.mail),
         invited: c.mail.received ? toLocalOffsetISO(c.mail.received) : "",
         state: stateLabel(c.state),
+        link: inviteLink(c.mail.spaceId),
       })),
-      [field("space"), field("name"), field("invited_by"), field("invited"), field("state")],
+      [
+        field("space"),
+        field("name"),
+        field("invited_by"),
+        field("invited"),
+        field("state"),
+        field("link"),
+      ],
     ),
   );
   if (Object.keys(tallies).length > 0) blocks.push(renderObject(tallies));
   blocks.push(renderObject({ note: notes.join(" ") }));
 
-  const help = shown
-    .slice(0, 5)
-    .map(
-      (c) =>
-        `Run \`gws-axi chat join ${c.mail.spaceId} --account ${account}\` to accept the invitation${c.name ? ` to ${c.name}` : ""}`,
-    );
+  const help = [
+    `Open a row's link signed in as ${account} and press Join to accept — Google's Chat API has no accept call; an agent with a signed-in browser session for ${account} can do it there`,
+  ];
   if (pending.length > shown.length) {
     help.push(`Run \`gws-axi chat invites --limit ${MAX_LIMIT}\` to see more`);
   }

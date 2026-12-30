@@ -3,7 +3,6 @@ import { AxiError } from "axi-sdk-js";
 import { accountSourceLabel, resolveAccount, withAccountSource } from "../google/account.js";
 import { chatDownloadCommand, DOWNLOAD_HELP } from "./chat/download.js";
 import { chatInvitesCommand, INVITES_HELP } from "./chat/invites.js";
-import { chatJoinCommand, JOIN_HELP } from "./chat/join.js";
 import { chatMembersCommand, MEMBERS_HELP } from "./chat/members.js";
 import { chatMessagesCommand, MESSAGES_HELP } from "./chat/messages.js";
 import {
@@ -83,7 +82,6 @@ export const SUBCOMMANDS: ChatSubcommand[] = [
     help: UNREACT_HELP,
     handler: chatUnreactCommand,
   },
-  { name: "join", mutation: true, flags: "self", help: JOIN_HELP, handler: chatJoinCommand },
   {
     name: "mark-read",
     mutation: true,
@@ -149,7 +147,6 @@ ${renderAlternatives(SUBCOMMANDS)}subcommand help:
   gws-axi chat watch --help        stream new messages, one line each
   gws-axi chat send --help         post a message, with --file attachments
   gws-axi chat react --help        add an emoji reaction (unreact removes it)
-  gws-axi chat join --help         join a space, accepting its invitation
   gws-axi chat mark-read --help    mark conversations read
   gws-axi chat mark-unread --help  mark a conversation unread from a point
 examples:
@@ -161,7 +158,6 @@ examples:
   gws-axi chat search budget --since -7d
   gws-axi chat members AAAAxyz
   gws-axi chat invites
-  gws-axi chat join AAAAxyz --account you@example.com
 `;
 
 export async function chatCommand(args: string[]): Promise<string> {

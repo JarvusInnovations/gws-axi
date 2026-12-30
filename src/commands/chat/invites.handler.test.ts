@@ -1,18 +1,14 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AxiError } from "axi-sdk-js";
 import { google } from "googleapis";
 import { OAuth2Client } from "google-auth-library";
 
 /**
- * `chat invites` and `chat join` against real googleapis Gmail and Chat
+ * `chat invites` against real googleapis Gmail and Chat
  * clients whose HTTP layer is a stub. Nothing reaches the network.
  */
 
 const ACCOUNT = "bot@example.com";
-const MEMBERSHIPS = "https://www.googleapis.com/auth/chat.memberships";
 
 interface Recorded {
   method: string;
@@ -28,9 +24,6 @@ let mail: Map<string, Record<string, unknown>>;
 let pages: string[][];
 /** Chat: space id → the account's membership state, or an HTTP status. */
 let membership: Map<string, string | number>;
-/** Chat: what members.create does — a state to become, or an HTTP status. */
-let createOutcome: string | number;
-let createCalls: number;
 
 vi.mock("../../google/tokens.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../google/tokens.js")>()),
@@ -104,24 +97,6 @@ async function fakeChat(input: unknown, init?: RequestInit): Promise<Response> {
       member: { name: "users/123", type: "HUMAN" },
     });
   }
-  const create = /^\/v1\/spaces\/([^/]+)\/members$/.exec(req.path);
-  if (req.method === "POST" && create) {
-    createCalls++;
-    if (typeof createOutcome === "number") {
-      if (createOutcome === 409) {
-        return json(409, { error: { code: 409, message: "Membership already exists" } });
-      }
-      return createOutcome >= 500
-        ? json(createOutcome, { error: { code: createOutcome, message: "backend error" } })
-        : denied(createOutcome);
-    }
-    membership.set(create[1], createOutcome);
-    return json(200, {
-      name: `spaces/${create[1]}/members/123`,
-      state: createOutcome,
-      role: "ROLE_MEMBER",
-    });
-  }
   const space = /^\/v1\/spaces\/([^/]+)$/.exec(req.path);
   if (req.method === "GET" && space) {
     if (membership.get(space[1]) === "JOINED" || membership.get(space[1]) === "INVITED") {
@@ -162,8 +137,6 @@ vi.mock("../../google/client.js", async (importOriginal) => {
 });
 
 const { chatInvitesCommand } = await import("./invites.js");
-const { chatJoinCommand } = await import("./join.js");
-const { chatCommand } = await import("../chat.js");
 
 const b64 = (s: string): string => Buffer.from(s, "utf8").toString("base64url");
 
@@ -209,40 +182,56 @@ const SAM = { name: "Sam Roe", email: "sam@example.com" };
 
 beforeEach(() => {
   requests = [];
-  grantedScope = `openid https://www.googleapis.com/auth/chat.memberships.readonly ${MEMBERSHIPS}`;
+  grantedScope = "openid https://www.googleapis.com/auth/chat.memberships.readonly";
   mail = new Map();
   pages = [];
   membership = new Map();
-  createOutcome = "JOINED";
-  createCalls = 0;
 });
 
 describe("chat invites", () => {
-  it("lists pending invitations newest first, one row per space, with the join command", async () => {
-    invitation("m1", "AAAAxyz", "Project Team", ALEX, "2026-12-29T14:07:21Z");
-    invitation("m2", "AAAAxyz", "Project Team", SAM, "2026-12-20T10:00:00Z");
+  it("lists pending invitations newest first, one row per space, with the link to accept", async () => {
+    invitation("m1", "AAAAxyz", "Project Team", ALEX, "2026-12-26T14:07:21Z");
+    // A later reminder from someone else does not replace the first inviter.
+    invitation("m2", "AAAAxyz", "Project Team", SAM, "2026-12-28T10:00:00Z");
     invitation("m3", "AAAAabc", "Release Notes", SAM, "2026-12-21T21:40:02Z");
     invitation("m4", "AAAAold", "Joined Already", ALEX, "2026-12-22T09:00:00Z");
-    pages = [["m1", "m2", "m3", "m4"]];
+    // Mail the account sent itself (a re-issued invitation) is ignored.
+    invitation(
+      "m5",
+      "AAAAxyz",
+      "Project Team",
+      { name: "Bot", email: ACCOUNT },
+      "2026-12-29T09:00:00Z",
+    );
+    invitation(
+      "m6",
+      "AAAAself",
+      "Only Self",
+      { name: "Bot", email: ACCOUNT },
+      "2026-12-29T09:00:00Z",
+    );
+    pages = [["m5", "m6", "m2", "m1", "m3", "m4"]];
     membership.set("AAAAabc", "INVITED");
     membership.set("AAAAold", "JOINED");
     // AAAAxyz is hidden from the account: 403.
 
     const out = await chatInvitesCommand(ACCOUNT, []);
     expect(out).toContain("count: 2 of 2");
-    expect(out).toContain("invites[2]{space,name,invited_by,invited,state}:");
+    expect(out).toContain("invites[2]{space,name,invited_by,invited,state,link}:");
     const rows = out.split("\n").filter((l) => l.startsWith("  AAAA"));
     expect(rows[0]).toMatch(
-      /^ {2}AAAAxyz,Project Team,Alex Doe <alex@example.com>,.*,unconfirmed$/,
+      /^ {2}AAAAxyz,Project Team,Alex Doe <alex@example.com>,"?2026-12-26T\d\d:07:21[^,]*,unconfirmed,/,
     );
     // Chat's own name wins where Chat serves the space.
     expect(rows[1]).toMatch(
-      /^ {2}AAAAabc,Release Notes \(from Chat\),Sam Roe <sam@example.com>,.*,invited$/,
+      /^ {2}AAAAabc,Release Notes \(from Chat\),Sam Roe <sam@example.com>,.*,invited,/,
     );
     expect(out).toContain("already_joined: 1");
-    expect(out).toContain(
-      `Run \`gws-axi chat join AAAAxyz --account ${ACCOUNT}\` to accept the invitation to Project Team`,
-    );
+    expect(out).not.toContain("AAAAself");
+    expect(rows[0]).toMatch(/,"?https:\/\/chat\.google\.com\/preview\/room\/AAAAxyz"?$/);
+    expect(out).toContain(`Open a row's link signed in as ${ACCOUNT} and press Join`);
+    expect(out).toContain("has no accept call");
+    expect(out).not.toContain("chat join");
     expect(out).toContain("unconfirmed = Chat will not show this account the space");
     // The Gmail query names the sender, the phrase and the window.
     const list = requests.find((r) => r.path === "/gmail/v1/users/me/messages");
@@ -331,126 +320,6 @@ describe("chat invites", () => {
   it("refuses a positional", async () => {
     const err = await errorOf(() => chatInvitesCommand(ACCOUNT, ["AAAAxyz"]));
     expect(err.code).toBe("VALIDATION_ERROR");
-    expect(err.suggestions[0]).toContain("chat join");
-  });
-});
-
-describe("chat join", () => {
-  it("joins a space it is invited to and reports the state read back", async () => {
-    membership.set("AAAAxyz", "INVITED");
-    const out = await chatJoinCommand(ACCOUNT, ["AAAAxyz"]);
-    expect(out).toContain("action: joined");
-    expect(out).toContain("was: invited");
-    expect(out).toMatch(/membership:\n {2}state: joined\n {2}role: member/);
-    const create = requests.find((r) => r.method === "POST");
-    expect(create?.path).toBe("/v1/spaces/AAAAxyz/members");
-    expect(JSON.parse(create?.body ?? "{}")).toEqual({
-      member: { name: `users/${ACCOUNT}`, type: "HUMAN" },
-    });
-  });
-
-  it("takes the invitation mail's link", async () => {
-    membership.set("AAAAxyz", "INVITED");
-    const out = await chatJoinCommand(ACCOUNT, [
-      "https://chat.google.com/preview/room/AAAAxyz?cls=12",
-    ]);
-    expect(out).toContain("action: joined");
-  });
-
-  it("joins a space Chat hid from the account before, when Chat accepts it", async () => {
-    const out = await chatJoinCommand(ACCOUNT, ["AAAAxyz"]);
-    expect(out).toContain("action: joined");
-    expect(out).toContain("was: not visible");
-  });
-
-  it("is a no-op on a space already joined", async () => {
-    membership.set("AAAAxyz", "JOINED");
-    const out = await chatJoinCommand(ACCOUNT, ["AAAAxyz"]);
-    expect(out).toContain("action: already_joined");
-    expect(createCalls).toBe(0);
-  });
-
-  it("treats a 409 as already joined once the read-back says so", async () => {
-    membership.set("AAAAxyz", 403);
-    createOutcome = 409;
-    // After the 409 the account turns out to be in the space.
-    const realGet = membership.get.bind(membership);
-    let reads = 0;
-    vi.spyOn(membership, "get").mockImplementation((k: string) =>
-      k === "AAAAxyz" && reads++ > 0 ? "JOINED" : realGet(k),
-    );
-    const out = await chatJoinCommand(ACCOUNT, ["AAAAxyz"]);
-    expect(out).toContain("action: already_joined");
-  });
-
-  it("refuses with NOT_INVITED when Chat refuses the membership", async () => {
-    createOutcome = 403;
-    const err = await errorOf(() => chatJoinCommand(ACCOUNT, ["AAAAxyz"]));
-    expect(err.code).toBe("NOT_INVITED");
-    expect(err.suggestions[0]).toContain("chat invites");
-    expect(err.suggestions).toContain("Nothing was changed");
-  });
-
-  it("reports JOIN_INCOMPLETE when the membership is still an invitation afterwards", async () => {
-    membership.set("AAAAxyz", "INVITED");
-    createOutcome = "INVITED";
-    const err = await errorOf(() => chatJoinCommand(ACCOUNT, ["AAAAxyz"]));
-    expect(err.code).toBe("JOIN_INCOMPLETE");
-  });
-
-  it("reports JOIN_UNCONFIRMED on a server error, with a safe retry", async () => {
-    membership.set("AAAAxyz", "INVITED");
-    createOutcome = 503;
-    const err = await errorOf(() => chatJoinCommand(ACCOUNT, ["AAAAxyz"]));
-    expect(err.code).toBe("JOIN_UNCONFIRMED");
-    expect(err.suggestions[1]).toContain(`chat join AAAAxyz --account ${ACCOUNT}`);
-  }, 15_000);
-
-  it("refuses before any call without the chat.memberships scope", async () => {
-    grantedScope = "openid https://www.googleapis.com/auth/chat.memberships.readonly";
-    const err = await errorOf(() => chatJoinCommand(ACCOUNT, ["AAAAxyz"]));
-    expect(err.code).toBe("SCOPE_MISSING");
-    expect(err.suggestions[0]).toContain(`auth login --account ${ACCOUNT} --no-wait`);
-    expect(requests).toHaveLength(0);
-  });
-
-  it("refuses a missing or extra space before any call", async () => {
-    expect((await errorOf(() => chatJoinCommand(ACCOUNT, []))).code).toBe("VALIDATION_ERROR");
-    expect((await errorOf(() => chatJoinCommand(ACCOUNT, ["AAAA", "BBBB"]))).code).toBe(
-      "VALIDATION_ERROR",
-    );
-    expect((await errorOf(() => chatJoinCommand(ACCOUNT, ["AAAA", "--with", "x"]))).code).toBe(
-      "VALIDATION_ERROR",
-    );
-    expect(requests).toHaveLength(0);
-  });
-
-  it("needs --account when two accounts are signed in", async () => {
-    const home = join(mkdtempSync(join(tmpdir(), "gws-chat-join-")), "config");
-    for (const email of [ACCOUNT, "other@example.com"]) {
-      const dir = join(home, "gws-axi", "accounts", email);
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, "tokens.json"), JSON.stringify({ refresh_token: "x" }));
-    }
-    writeFileSync(
-      join(home, "gws-axi", "config.json"),
-      JSON.stringify({ default_account: ACCOUNT }),
-    );
-    const prev = process.env.XDG_CONFIG_HOME;
-    const prevLock = process.env.GWS_AXI_ACCOUNT;
-    process.env.XDG_CONFIG_HOME = home;
-    delete process.env.GWS_AXI_ACCOUNT;
-    try {
-      const err = await errorOf(() => chatCommand(["join", "AAAAxyz"]));
-      expect(err.code).toBe("ACCOUNT_REQUIRED");
-      expect(createCalls).toBe(0);
-      // A read falls back to the default account; the write does not.
-      pages = [[]];
-      await expect(chatCommand(["invites"])).resolves.toContain("invites:");
-    } finally {
-      if (prev === undefined) delete process.env.XDG_CONFIG_HOME;
-      else process.env.XDG_CONFIG_HOME = prev;
-      if (prevLock !== undefined) process.env.GWS_AXI_ACCOUNT = prevLock;
-    }
+    expect(err.suggestions[0]).toContain("chat invites --help");
   });
 });
