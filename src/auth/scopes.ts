@@ -61,6 +61,15 @@ export const ADDITIONAL_SCOPE_INFO: AdditionalScope[] = [
     capability: "list chat members and name direct messages",
   },
   {
+    // Broad, like chat.messages: it also permits adding and removing other
+    // people, which no command does. Kept beside chat.memberships.readonly so an
+    // account signed in before it keeps listing members, and doctor names only
+    // the capability it lacks (specs/architecture.md § Scope model).
+    scope: "https://www.googleapis.com/auth/chat.memberships",
+    service: "chat",
+    capability: "join chat spaces",
+  },
+  {
     scope: "https://www.googleapis.com/auth/chat.users.readstate",
     service: "chat",
     capability: "mark chat conversations read or unread",
