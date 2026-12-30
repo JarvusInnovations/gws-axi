@@ -87,6 +87,14 @@ under a year.
 
 Scopes: Gmail's `gmail.modify` (read) and `chat.memberships.readonly`; neither is new.
 
+## Discoverability
+
+An invited space is invisible everywhere else, so the places an agent would look point here:
+every `chat spaces` list view and its empty view ([chat-read.md § `chat spaces`](chat-read.md#chat-spaces)),
+and the `SPACE_NOT_FOUND` error that `chat messages`, `chat members` and `chat send` give for a
+space the account cannot see. The no-argument home view lists no chat commands, so it does not
+mention this one.
+
 ## No accept, decline or join command
 
 Not `chat join` (self-membership `members.create`), because Chat answers it by re-issuing the
