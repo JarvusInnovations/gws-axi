@@ -24,6 +24,8 @@ let mail: Map<string, Record<string, unknown>>;
 let pages: string[][];
 /** Chat: space id → the account's membership state, or an HTTP status. */
 let membership: Map<string, string | number>;
+/** Chat: what spaces.list returns. */
+let listed: Array<Record<string, unknown>>;
 
 vi.mock("../../google/tokens.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../google/tokens.js")>()),
@@ -97,6 +99,9 @@ async function fakeChat(input: unknown, init?: RequestInit): Promise<Response> {
       member: { name: "users/123", type: "HUMAN" },
     });
   }
+  if (req.method === "GET" && req.path === "/v1/spaces") {
+    return json(200, { spaces: listed });
+  }
   const space = /^\/v1\/spaces\/([^/]+)$/.exec(req.path);
   if (req.method === "GET" && space) {
     if (membership.get(space[1]) === "JOINED" || membership.get(space[1]) === "INVITED") {
@@ -137,6 +142,7 @@ vi.mock("../../google/client.js", async (importOriginal) => {
 });
 
 const { chatInvitesCommand } = await import("./invites.js");
+const { chatSpacesCommand } = await import("./spaces.js");
 
 const b64 = (s: string): string => Buffer.from(s, "utf8").toString("base64url");
 
@@ -186,6 +192,7 @@ beforeEach(() => {
   mail = new Map();
   pages = [];
   membership = new Map();
+  listed = [];
 });
 
 describe("chat invites", () => {
@@ -321,5 +328,29 @@ describe("chat invites", () => {
     const err = await errorOf(() => chatInvitesCommand(ACCOUNT, ["AAAAxyz"]));
     expect(err.code).toBe("VALIDATION_ERROR");
     expect(err.suggestions[0]).toContain("chat invites --help");
+  });
+});
+
+describe("chat spaces points at chat invites", () => {
+  const HINT = `Run \`gws-axi chat invites --account ${ACCOUNT}\` to see spaces this account was invited to but has not joined (they never appear here)`;
+
+  it("on every list view", async () => {
+    listed = [
+      {
+        name: "spaces/AAAAxyz",
+        spaceType: "SPACE",
+        displayName: "Project Team",
+        lastActiveTime: "2026-12-29T14:00:00Z",
+      },
+    ];
+    const out = await chatSpacesCommand(ACCOUNT, []);
+    expect(out).toContain("spaces[1]");
+    expect(out).toContain(HINT);
+  });
+
+  it("when nothing matches", async () => {
+    listed = [];
+    const out = await chatSpacesCommand(ACCOUNT, ["--name", "nothing"]);
+    expect(out).toContain(`\`gws-axi chat invites --account ${ACCOUNT}\` shows it`);
   });
 });

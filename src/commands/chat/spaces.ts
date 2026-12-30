@@ -7,6 +7,7 @@ import { resolveSpaceTarget } from "./address.js";
 import { parseArgs, parseChoice, parseLimit } from "../../util/flags.js";
 import {
   chatError,
+  invitesHint,
   nameSpaces,
   resolveSpace,
   SPACE_KINDS,
@@ -37,6 +38,8 @@ notes:
   is derived from their other members, and \`names_derived: N\` counts them.
   Conversations are addressed by id, never by name — names aren't unique.
   Google omits direct messages and group chats that have never had a message.
+  Spaces the account was invited to but has not joined never appear here:
+  \`gws-axi chat invites\` lists them.
 `;
 
 const COMMAND = "chat spaces";
@@ -139,6 +142,7 @@ export async function chatSpacesCommand(account: string, args: string[]): Promis
       renderHelp([
         "Run `gws-axi chat spaces` to list every conversation",
         "Google omits direct messages and group chats that have never had a message",
+        invitesHint(account),
       ]),
     );
     return joinBlocks(...blocks);
@@ -181,6 +185,9 @@ export async function chatSpacesCommand(account: string, args: string[]): Promis
     );
   }
   help.push("Run `gws-axi chat search <keywords>` to search messages across conversations");
+  help.push(
+    `Run \`gws-axi chat invites --account ${account}\` to see spaces this account was invited to but has not joined (they never appear here)`,
+  );
   blocks.push(renderHelp(help));
   return joinBlocks(...blocks);
 }
