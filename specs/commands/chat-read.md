@@ -5,7 +5,8 @@
 Reads Google Chat through the Chat REST API under ordinary user OAuth: list the account's
 conversations, read a conversation's messages, search messages across conversations, and list a
 conversation's members. The write side is specified separately —
-[`chat send`](chat-send.md) and [`chat mark-read` / `mark-unread`](chat-read-state.md).
+[`chat send`](chat-send.md) and [`chat mark-read` / `mark-unread`](chat-read-state.md); pending
+invitations and joining a space are [`chat invites` / `chat join`](chat-invites.md).
 
 People are rendered by name and email as the Chat API returns them. Anyone it does not name goes
 to the shared people resolver, and renders as `users/{id}` if that cannot name them either — see

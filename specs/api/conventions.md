@@ -27,7 +27,7 @@ Every successful command emits TOON ([principles.md#toon-over-json](../principle
 
 Commands that filter by time take a pair of **range flags** — `--from`/`--to` (`calendar events`,
 `calendar search`, `calendar freebusy`) or `--since`/`--until` (`drive activity`, `chat messages`,
-`chat search`, `meet records`, `meet transcript`, `meet search`). Every such pair honors the rules below. Flags that name a single moment rather
+`chat search`, `chat invites` (`--since` only), `meet records`, `meet transcript`, `meet search`). Every such pair honors the rules below. Flags that name a single moment rather
 than bound a range (`calendar create --start/--end`, `calendar update --start/--end`,
 `chat mark-unread --at`) are **not** range flags and are parsed literally.
 
