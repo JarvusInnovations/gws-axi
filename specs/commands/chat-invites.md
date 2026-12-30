@@ -78,7 +78,8 @@ help[2]:
   Run `gws-axi chat join AAAAabc --account bot@example.com` to accept the invitation to Release Notes
 ```
 
-Empty: `invites: no chat invitation mail since <date>`, with help to widen `--since` and to run
+Empty: `invites: no chat invitation mail since <date>`, with help to widen `--since` (when the
+window is under a year) and to run
 `chat join <space>` when the id is known from elsewhere (a Chat link). With only joined or
 withdrawn ones: `invites: none pending (N already joined)`.
 
@@ -112,7 +113,7 @@ gws-axi chat join <space> [--account <email>]
 - **After.** `members.get` again. `JOINED` → `action: joined` (or `already_joined` after a
   `409`). `INVITED` → `JOIN_INCOMPLETE`, exit 1: Chat took the request and the membership is
   still pending — the case the unverified row above would produce if self-membership does not
-  accept. A read-back that fails → `JOIN_UNCONFIRMED`, `confirmed: false`.
+  accept. A read-back that fails → `JOIN_UNCONFIRMED`.
 - **No gate beyond the account rule.** Joining a space the account was invited to is what the
   command is for, and it can be undone in Chat by leaving. `mutation: true`, so it needs
   `--account` with 2+ accounts. No `--dry-run`: no chat write has one, and the before-read
